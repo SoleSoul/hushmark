@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Update dependencies.
+
 ## 0.4.0
 
 Right-to-left documents.
