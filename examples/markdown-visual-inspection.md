@@ -552,6 +552,18 @@ Less-than sign: &lt;
 
 ---
 
+## Feature: Image placement in text
+
+**Expect:** The badge stays inside its sentence, which starts at the left edge. The standalone badge below it also sits at the left edge.
+
+**Usage:**
+
+Look for the ![Badge inside a sentence](assets/badge-npm.svg) badge in this sentence.
+
+![Standalone badge](assets/badge-npm.svg)
+
+---
+
 ## Feature: Unsafe raw HTML sanitization
 
 **Expect:** The script should not run and should not appear as an executable script. Event-handler attributes should be stripped. The safe relative raw HTML image should still render.

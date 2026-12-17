@@ -156,6 +156,7 @@ Manual visual checklist:
 - Relative Markdown images render when the referenced file is under the document folder.
 - Relative raw HTML `<img>` images render when the referenced file is under the document folder and uses a supported image extension.
 - Images do not overflow the reading column.
+- Images flow inline with the surrounding text, as on GitHub. A standalone image follows its paragraph's alignment instead of being centered automatically.
 - Hebrew and mixed English/Hebrew text display correctly; Hebrew blocks read right to left with right-side quote rules, list markers, and table columns, while code and math stay left to right.
 - Raw unsafe HTML does not execute or display unsafe script/link behavior.
 - Valid YAML front matter appears as quiet metadata without raw delimiters, while malformed or unterminated front matter remains visible as Markdown.

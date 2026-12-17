@@ -867,17 +867,6 @@ body {
   vertical-align: middle;
 }
 
-.document p:has(> img:only-child),
-.document p:has(> a:only-child > img:only-child) {
-  text-align: center;
-}
-
-.document p:has(> img:only-child) > img,
-.document p:has(> a:only-child > img:only-child) > a > img {
-  display: block;
-  margin: 1.5rem auto;
-}
-
 @media print {
   @page {
     margin: 18mm 16mm;

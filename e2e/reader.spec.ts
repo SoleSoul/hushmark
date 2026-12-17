@@ -304,6 +304,31 @@ test.describe("rendering", () => {
     await expect(article(page).locator("pre code").filter({ hasText: "Start -->" })).toHaveCount(1);
   });
 
+  test("keeps images in line with their text", async ({ page }) => {
+    await open(page, { doc: "markdown-visual-inspection.md" });
+
+    const content = article(page).locator(".document__content");
+    const left = (locator: ReturnType<Page["locator"]>) =>
+      locator.evaluate((element) => element.getBoundingClientRect().left);
+
+    const sentence = content.locator("p", { has: page.getByAltText("Badge inside a sentence") });
+    const lines = await sentence.evaluate((paragraph) => {
+      const middle = (node: Node) => {
+        const range = document.createRange();
+        range.selectNode(node);
+        const rect = range.getBoundingClientRect();
+        return (rect.top + rect.bottom) / 2;
+      };
+      return Array.from(paragraph.childNodes, middle);
+    });
+    expect(lines).toHaveLength(3);
+    expect(Math.max(...lines) - Math.min(...lines)).toBeLessThan(10);
+    expect(await sentence.evaluate((element) => getComputedStyle(element).textAlign)).toBe("start");
+
+    const standalone = content.getByAltText("Standalone badge");
+    expect(Math.abs((await left(standalone)) - (await left(content)))).toBeLessThanOrEqual(1);
+  });
+
   test("lays out right-to-left blocks and keeps code left to right", async ({ page }) => {
     await open(page, { doc: "markdown-visual-inspection.md" });
 
