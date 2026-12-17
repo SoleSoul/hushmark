@@ -200,6 +200,12 @@ fn sanitize_rendered_html(
         builder.add_tag_attribute_values(tag, "id", &heading_ids);
     }
 
+    builder.add_tag_attributes("p", ["align"]);
+    builder.add_tag_attributes("div", ["align"]);
+    for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+        builder.add_tag_attributes(tag, ["align"]);
+    }
+
     builder.add_generic_attributes(["dir"]);
 
     // Runs after the sanitizer's URL checks, so Markdown and raw HTML images
@@ -208,6 +214,9 @@ fn sanitize_rendered_html(
         move |element, attribute, value| match (element, attribute) {
             ("img", "src") => Some(image_source(image_base_dir.as_deref(), value)),
             (_, "dir") => text_direction_attribute(value),
+            ("p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6", "align") => {
+                text_alignment_attribute(value)
+            }
             _ => Some(value.into()),
         },
     );
@@ -515,6 +524,13 @@ fn tag_attribute<'t>(tag: &'t str, wanted: &str) -> Option<&'t str> {
 fn text_direction_attribute(value: &str) -> Option<Cow<'_, str>> {
     let direction = value.trim().to_ascii_lowercase();
     matches!(direction.as_str(), "ltr" | "rtl" | "auto").then(|| Cow::Owned(direction))
+}
+
+/// Keeps a block's `align` attribute only when it names a supported text
+/// alignment, normalized to lowercase.
+fn text_alignment_attribute(value: &str) -> Option<Cow<'_, str>> {
+    let alignment = value.trim().to_ascii_lowercase();
+    matches!(alignment.as_str(), "left" | "center" | "right").then(|| Cow::Owned(alignment))
 }
 
 fn markdown_options() -> Options {
@@ -1250,6 +1266,25 @@ mod tests {
         assert!(html.contains("<bdi>bdi</bdi>"));
         assert!(html.contains("<div title=\"kept\">bad</div>"));
         assert!(!html.contains("sideways"));
+    }
+
+    #[test]
+    fn author_block_alignment_is_kept_only_when_valid() {
+        let html = render_markdown_to_safe_html(
+            r#"<h1 align="center">Title</h1>
+<h6 align="right">Small</h6>
+<p align=" CENTER ">centered</p>
+<div align="left">left</div>
+<p align="justify" title="kept">bad</p>
+<span align="center">inline</span>"#,
+        );
+
+        assert!(html.contains("<h1 align=\"center\">Title</h1>"), "{html}");
+        assert!(html.contains("<h6 align=\"right\">Small</h6>"), "{html}");
+        assert!(html.contains("<p align=\"center\">centered</p>"), "{html}");
+        assert!(html.contains("<div align=\"left\">left</div>"), "{html}");
+        assert!(html.contains("<p title=\"kept\">bad</p>"), "{html}");
+        assert!(html.contains("<span>inline</span>"), "{html}");
     }
 
     #[test]

@@ -564,6 +564,35 @@ Look for the ![Badge inside a sentence](assets/badge-npm.svg) badge in this sent
 
 ---
 
+## Feature: Raw HTML alignment
+
+**Expect:** The heading, paragraph, and wrapped Markdown are centered. The right-aligned paragraph and badge sit against the right edge, and the last badge is centered. Text after the examples returns to its ordinary alignment.
+
+**Usage:**
+
+<h3 align="center">Centered raw heading</h3>
+
+<p align="center">
+  <strong>Centered raw paragraph</strong><br>
+  with a second line.
+</p>
+
+<div align="center">
+
+Markdown inside a centered wrapper.
+
+</div>
+
+<p align="right">Right-aligned raw paragraph</p>
+
+<p align="right"><img src="assets/badge-npm.svg" alt="Right-aligned badge"></p>
+
+<p align="center"><img src="assets/badge-npm.svg" alt="Centered badge"></p>
+
+Ordinary text after the aligned examples.
+
+---
+
 ## Feature: Unsafe raw HTML sanitization
 
 **Expect:** The script should not run and should not appear as an executable script. Event-handler attributes should be stripped. The safe relative raw HTML image should still render.

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Respect `align` on raw HTML paragraphs, headings, and `<div>` wrappers, so centered README headers appear centered.
 - Stop centering images automatically. An image now stays in line with its text, and a standalone image follows its paragraph's alignment.
 - Update dependencies.
 

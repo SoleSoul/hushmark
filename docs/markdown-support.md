@@ -33,6 +33,7 @@ The reader is expected to handle ordinary CommonMark-style documents with:
 - relative `.md` and `.markdown` document links under the starting document folder
 - images as Markdown syntax, including relative local image paths under the opened document's folder
 - safe raw HTML `<img>` tags with relative local image paths under the opened document's folder
+- `align="left"`, `align="center"`, and `align="right"` on raw HTML paragraphs, headings, and `<div>` wrappers, as commonly used for centered README headers
 - horizontal rules
 - `---`-delimited YAML front matter at the start of a file
 - tables
@@ -157,6 +158,7 @@ Manual visual checklist:
 - Relative raw HTML `<img>` images render when the referenced file is under the document folder and uses a supported image extension.
 - Images do not overflow the reading column.
 - Images flow inline with the surrounding text, as on GitHub. A standalone image follows its paragraph's alignment instead of being centered automatically.
+- Authored `align` values on raw HTML paragraphs, headings, and `<div>` wrappers take effect; other values are removed.
 - Hebrew and mixed English/Hebrew text display correctly; Hebrew blocks read right to left with right-side quote rules, list markers, and table columns, while code and math stay left to right.
 - Raw unsafe HTML does not execute or display unsafe script/link behavior.
 - Valid YAML front matter appears as quiet metadata without raw delimiters, while malformed or unterminated front matter remains visible as Markdown.

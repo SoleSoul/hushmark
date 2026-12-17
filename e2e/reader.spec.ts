@@ -304,6 +304,44 @@ test.describe("rendering", () => {
     await expect(article(page).locator("pre code").filter({ hasText: "Start -->" })).toHaveCount(1);
   });
 
+  test("respects authored alignment on raw HTML blocks", async ({ page }) => {
+    await open(page, { doc: "markdown-visual-inspection.md" });
+
+    const content = article(page).locator(".document__content");
+    // Distances from the column's edges to the block's rendered contents.
+    const gaps = (locator: ReturnType<Page["locator"]>) =>
+      locator.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const inner = range.getBoundingClientRect();
+        const outer = element.closest(".document__content")!.getBoundingClientRect();
+        return { left: inner.left - outer.left, right: outer.right - inner.right };
+      });
+
+    for (const centered of [
+      content.locator("h3", { hasText: "Centered raw heading" }),
+      content.locator("p", { hasText: "Centered raw paragraph" }),
+      content.locator("p", { hasText: "Markdown inside a centered wrapper" }),
+      content.locator("p", { has: page.getByAltText("Centered badge") }),
+    ]) {
+      const { left, right } = await gaps(centered);
+      expect(left).toBeGreaterThan(20);
+      expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
+    }
+
+    for (const rightAligned of [
+      content.locator("p", { hasText: "Right-aligned raw paragraph" }),
+      content.locator("p", { has: page.getByAltText("Right-aligned badge") }),
+    ]) {
+      const { left, right } = await gaps(rightAligned);
+      expect(left).toBeGreaterThan(20);
+      expect(Math.abs(right)).toBeLessThanOrEqual(2);
+    }
+
+    const ordinary = await gaps(content.locator("p", { hasText: "Ordinary text after the aligned" }));
+    expect(Math.abs(ordinary.left)).toBeLessThanOrEqual(2);
+  });
+
   test("keeps images in line with their text", async ({ page }) => {
     await open(page, { doc: "markdown-visual-inspection.md" });
 
