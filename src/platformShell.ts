@@ -4,6 +4,7 @@ export type PlatformShellState = {
   canGoBack: boolean;
   canGoForward: boolean;
   canPrintDocument: boolean;
+  canReload: boolean;
   hasDocument: boolean;
   layout: DocumentViewPreferences["layout"];
 };
@@ -13,6 +14,7 @@ export type PlatformShellHandlers = {
   goBack: () => void;
   goForward: () => void;
   showHome: () => void;
+  reload: () => void;
   setLayout: (layout: DocumentViewPreferences["layout"]) => void;
   zoomIn: () => void;
   zoomOut: () => void;

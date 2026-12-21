@@ -22,7 +22,7 @@ The macOS menu is native and intentionally small:
 - **File**: Open, Close, Print
 - **Edit**: Copy, Select All
 - **Go**: Back, Forward, Home / Help
-- **View**: Page, Full Width, zoom commands, Enter Full Screen
+- **View**: Reload, Page, Full Width, zoom commands, Enter Full Screen
 - **Window**: Minimize, Zoom, Bring All to Front
 - **Help**: Home / Help
 
@@ -65,7 +65,7 @@ Test both a development build and the Universal DMG on the Intel Mac:
 3. Check Shift-Command-H and Command-Question Mark reach the same Home / Help history entry; Command-[ and Command-] navigate history, and the native window title switches between each document name and Hushmark.
 4. Open `.md` and `.markdown` while quit and running, with Finder Open, Open With, and a Dock-icon drop.
 5. Confirm Hushmark appears as an alternate viewer and does not replace the current default handler.
-6. Check Command-L switches between Page and Full Width, both direct View-menu choices work, and zoom, reading-position restoration, and full screen remain correct.
+6. Edit the open file and confirm it reloads by itself; check Command-R and View → Reload. Check Command-L switches between Page and Full Width, both direct View-menu choices work, and zoom, reading-position restoration, and full screen remain correct.
 7. Switch macOS between Light and Dark appearances and confirm the reader remains consistently light; check trackpad scrolling, selection, Command-C, and Select All.
 8. Open the Markdown, math, Mermaid, and print visual-inspection examples and check typography, code, tables, task lists, RTL/Hebrew, KaTeX, diagrams, local raster/SVG images, fragments, links, overflow, errors, and printing.
 9. Inspect the built app with `lipo -info` and confirm both `x86_64` and `arm64` are present.

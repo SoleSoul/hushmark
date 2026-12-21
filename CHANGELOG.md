@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Reload the open document automatically when its file changes, keeping the reading position.
+- Make F5 and Ctrl+R (Command-R on macOS) reload the current document and keep its place and history, instead of restarting Hushmark.
+- Make Ctrl+O, Ctrl+P, Ctrl+H, and Ctrl+L work while a Hebrew or other non-Latin keyboard layout is active.
 - Respect `align` on raw HTML paragraphs, headings, and `<div>` wrappers, so centered README headers appear centered.
 - Stop centering images automatically. An image now stays in line with its text, and a standalone image follows its paragraph's alignment.
 - Draw Mermaid diagrams with correct spacing, so arrows reach their nodes and author font sizes fit.

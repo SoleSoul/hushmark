@@ -13,6 +13,7 @@ Hushmark opens Markdown files in a calm, uncluttered reading view. It is meant f
 - Relative Markdown document links
 - Back and Forward navigation
 - Page and Full Width document layouts with keyboard zoom
+- Automatic reload when the file changes, keeping your place
 - Generated heading anchors
 - Local and remote images
 - Tables, task lists, strikethrough, mathematics, and Mermaid diagrams
@@ -46,7 +47,7 @@ Hushmark remembers document navigation while it is open, including Back and Forw
 
 Press **Ctrl+P** to print the open document through the system print dialog.
 
-Press **Ctrl+H** for Hushmark's keyboard reference. Document view commands include **Ctrl+L** for Page or Full Width layout, **Ctrl++** / **Ctrl+-** for zoom, and **Ctrl+0** to reset zoom.
+Press **Ctrl+H** for Hushmark's keyboard reference. Document view commands include **Ctrl+L** for Page or Full Width layout, **Ctrl++** / **Ctrl+-** for zoom, **Ctrl+0** to reset zoom, and **F5** to reload. An open document also reloads by itself when its file changes.
 
 On macOS, use **Command-O** to open, **Command-P** to print, **Command-[** / **Command-]** to navigate, **Command-L** to switch between Page and Full Width, and either **Shift-Command-H** or **Command-?** for Home / Help. Page and Full Width are also direct choices in the native View menu.
 

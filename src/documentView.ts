@@ -167,9 +167,12 @@ export function restoreDocumentReadingPosition(
   window.scrollTo(0, maxScroll * position.scrollProgress);
 }
 
-function readingAnchors(article: HTMLElement): HTMLElement[] {
+export function readingAnchors(
+  article: HTMLElement,
+  selector = READING_ANCHOR_SELECTOR,
+): HTMLElement[] {
   return Array.from(
-    article.querySelectorAll<HTMLElement>(READING_ANCHOR_SELECTOR),
+    article.querySelectorAll<HTMLElement>(selector),
   ).filter(
     (element) =>
       !element.matches(".document__content") &&

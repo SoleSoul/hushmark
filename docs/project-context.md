@@ -27,6 +27,7 @@ Hushmark is not a Markdown editor, IDE, note workspace, browser, Electron app, o
 - Print an open document with the platform-standard shortcut through the native WebView print dialog.
 - Zoom all open-document content uniformly from 50% to 200% and switch between the default Page layout and an uncapped Full Width layout without adding reader chrome. Keep their text edges identical at the default window size and 100% zoom.
 - Preserve semantic reading positions across document reflow, layout changes, zoom changes, and Back/Forward navigation.
+- Reload the shown document when its file changes, or on request, keeping the reading position and history.
 - Disable the internal WebView context menu.
 - Provide per-user Windows install, Open With, right-click integration, and complete Hushmark-owned uninstall behavior without admin rights.
 - Keep in-app setup/integration unavailable on Linux; Linux setup belongs in packaging rather than the reader app.
@@ -47,6 +48,7 @@ For detailed behavior, see `docs/markdown-support.md` and `docs/windows-integrat
 - `src-tauri/src/macos.rs`: macOS-only native menus, window lifecycle, Dock reopen behavior, Finder open-document events, and native menu state.
 - `src/main.ts`: Reader controller: startup, view rendering, link actions, WebView history integration, keyboard and wheel commands, drag/drop, and capability-gated home setup affordance.
 - `src/navigationHistory.ts`: Pure Back/Forward entry list and Hushmark history-state validation, independent of the DOM and WebView history.
+- `src/documentWatch.ts` and `src/documentReload.ts`: Detecting that the shown file changed, and keeping the reader's place when its new contents replace the old.
 - `src/documentPresentation.ts`: Off-screen article preparation (math, Mermaid, image decoding) and post-display position restoration.
 - `src/links.ts`: Pure document link classification and same-document fragment lookup.
 - `src/wheelZoom.ts` and `src/windowTitle.ts`: Ctrl+wheel zoom step accumulation and platform-aware window titles.

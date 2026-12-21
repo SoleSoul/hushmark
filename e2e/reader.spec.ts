@@ -8,8 +8,8 @@ type Platform = "linux" | "windows" | "macos";
 
 type OpenOptions = {
   doc?: string;
-  /** Rendered HTML to serve as `doc` instead of an exported example. */
-  html?: string;
+  /** Rendered HTML to serve as `doc` instead of an exported example; null for a missing file. */
+  html?: string | (() => string | null);
   platform?: Platform;
   pendingOpenDocuments?: string[];
 };
@@ -17,7 +17,7 @@ type OpenOptions = {
 async function open(page: Page, { doc, html, platform = "linux", pendingOpenDocuments }: OpenOptions = {}) {
   await page.exposeFunction("__readFixture", (name: string) => {
     if (html !== undefined && name === doc) {
-      return html;
+      return typeof html === "function" ? html() : html;
     }
     const fixture = join(FIXTURES, `${name}.html`);
     return existsSync(fixture) ? readFileSync(fixture, "utf8") : null;
@@ -37,7 +37,7 @@ async function open(page: Page, { doc, html, platform = "linux", pendingOpenDocu
     query.set("doc", doc);
   }
   await page.goto(`/?${query}`);
-  await expect(page.locator(".app > .document, .app > .home")).toBeVisible();
+  await expect(page.locator(".app > .document, .app > .home, .app > .state--error")).toBeVisible();
 }
 
 const article = (page: Page) => page.locator(".app > .document");
@@ -614,6 +614,208 @@ test.describe("rendering", () => {
   });
 });
 
+test.describe("reload", () => {
+  const paragraphs = (name: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `<p>${name} ${index}</p>`).join("");
+  const original = `<h1 id="t">Title</h1>${paragraphs("early", 40)}<h2 id="here">Here</h2>${paragraphs("late", 40)}`;
+  const edited = original.replace("<p>early 3</p>", `<p>early 3</p>${paragraphs("added", 15)}`);
+
+  /** Marks the shown file as written, as an editor saving it would. */
+  const save = (page: Page, version: string) =>
+    page.evaluate((value) => {
+      (window as unknown as { __hushmark: { versions: Record<string, string> } }).__hushmark.versions[
+        "/examples/edit.md"
+      ] = value;
+    }, version);
+
+  async function openEditable(page: Page): Promise<(html: string | null) => void> {
+    let html: string | null = original;
+    await open(page, { doc: "edit.md", html: () => html });
+    return (next) => {
+      html = next;
+    };
+  }
+
+  test("shows a changed file by itself and keeps the reader's place", async ({ page }) => {
+    const write = await openEditable(page);
+    const start = await scrollElementTo(page, "#here", 200);
+    // Any frame without the document would be a visible flash.
+    await page.evaluate(() => {
+      const state = window as unknown as { __flashed: boolean };
+      state.__flashed = false;
+      new MutationObserver(() => {
+        state.__flashed ||= !document.querySelector(".app > .document");
+      }).observe(document.querySelector(".app")!, { childList: true });
+    });
+
+    write(edited);
+    await save(page, "2");
+
+    await expect(article(page)).toContainText("added 14");
+    expect(Math.abs((await topOf(page, "#here")) - start)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => (window as unknown as { __flashed: boolean }).__flashed)).toBe(false);
+  });
+
+  test("stays at the start of a document that grows", async ({ page }) => {
+    const write = await openEditable(page);
+
+    write(`<h1>New title</h1>${original}`);
+    await save(page, "2");
+
+    await expect(article(page)).toContainText("New title");
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("F5 reads the file again and keeps place, history, and open sections", async ({ page }) => {
+    const details = "<details><summary>More</summary><p>Hidden</p></details>";
+    let html = original + details;
+    await open(page, { doc: "edit.md", html: () => html });
+    await page.locator("details").evaluate((element: HTMLDetailsElement) => {
+      element.open = true;
+    });
+    const start = await scrollElementTo(page, "#here", 200);
+    await page.keyboard.press("Control+h");
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expectElementNear(page, "#here", start);
+    await page.locator("details").evaluate((element: HTMLDetailsElement) => {
+      element.open = true;
+    });
+
+    html = edited + details;
+    await page.keyboard.press("F5");
+
+    await expect(article(page)).toContainText("added 14");
+    await expectElementNear(page, "#here", start);
+    expect(await page.locator("details").evaluate((element: HTMLDetailsElement) => element.open)).toBe(true);
+    await page.keyboard.press("Alt+ArrowRight");
+    await expect(home(page)).toBeVisible();
+    await page.keyboard.press("F5");
+    await expect(home(page)).toBeVisible();
+    expect(await commands(page, "load_initial_view")).toHaveLength(1);
+  });
+
+  test("follows an edited paragraph below a closed section", async ({ page }) => {
+    const text = (passage: string, added: string) =>
+      `<h1>Title</h1>${added}${paragraphs("early", 40)}<details><summary>More</summary><p>Hidden</p></details><p id="edited">${passage}</p>${paragraphs("late", 40)}`;
+    let html = text("Before", "");
+    await open(page, { doc: "edit.md", html: () => html });
+    const start = await scrollElementTo(page, "#edited", 700 * 0.3 - 5);
+
+    html = text("After", paragraphs("added", 15));
+    await save(page, "2");
+
+    await expect(article(page)).toContainText("After");
+    await expectElementNear(page, "#edited", start);
+  });
+
+  test("keeps a section open when another is added above it", async ({ page }) => {
+    const section = (name: string) => `<details><summary>${name}</summary><p>${name} text</p></details>`;
+    let html = section("Appendix");
+    await open(page, { doc: "edit.md", html: () => html });
+    await page.locator("summary").click();
+
+    html = section("Changelog") + section("Appendix");
+    await page.keyboard.press("F5");
+
+    await expect(page.locator("details")).toHaveCount(2);
+    await expect(page.getByText("Appendix text")).toBeVisible();
+    await expect(page.getByText("Changelog text")).toBeHidden();
+  });
+
+  test("reloads a scrolled document that has no text blocks", async ({ page }) => {
+    let html = `<img alt="" width="10" height="3000">`;
+    await open(page, { doc: "edit.md", html: () => html });
+    await page.evaluate(() => window.scrollTo(0, 500));
+
+    html += "<p>Added</p>";
+    await page.keyboard.press("F5");
+
+    await expect(article(page)).toContainText("Added");
+    expect(await page.evaluate(() => window.scrollY)).toBe(500);
+  });
+
+  test("does not reopen a failed document over the one being opened", async ({ page }) => {
+    let html: string | null = null;
+    await open(page, { doc: "edit.md", html: () => html });
+    // Stands in for the loading screen of another file that is slow to open.
+    await page.evaluate(() => {
+      document.querySelector(".state")!.className = "state state--loading";
+    });
+
+    html = original;
+    await page.keyboard.press("F5");
+    await page.waitForTimeout(300);
+
+    expect(await commands(page, "reload_document")).toHaveLength(0);
+    await expect(article(page)).toHaveCount(0);
+  });
+
+  test("a reload right after Back keeps the saved place", async ({ page }) => {
+    const write = await openEditable(page);
+    const start = await scrollElementTo(page, "#here", 200);
+    await page.keyboard.press("Control+h");
+    await expect(home(page)).toBeVisible();
+    write(edited);
+    // Reload in the same frame as the document returns, before its place does.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector(".app > .document")) {
+          observer.disconnect();
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "F5" }));
+        }
+      });
+      observer.observe(document.querySelector(".app")!, { childList: true });
+    });
+    await page.keyboard.press("Alt+ArrowLeft");
+
+    await expect(article(page)).toContainText("added 14");
+    await expectElementNear(page, "#here", start);
+  });
+
+  test("F5 keeps the document and says so when the file is gone", async ({ page }) => {
+    const write = await openEditable(page);
+
+    write(null);
+    await page.keyboard.press("F5");
+
+    await expect(page.locator(".document-message h2")).toHaveText("This file could not be reloaded.");
+    await expect(article(page)).toContainText("early 3");
+    await expect(page).toHaveTitle("edit.md - Hushmark");
+
+    write(original);
+    await page.keyboard.press("F5");
+    await expect(page.locator(".document-message")).toHaveCount(0);
+  });
+
+  test("shows a missing file once it appears", async ({ page }) => {
+    let html: string | null = null;
+    await open(page, { doc: "edit.md", html: () => html });
+    await expect(page.locator(".state--error")).toBeVisible();
+
+    html = original;
+    await save(page, "2");
+
+    await expect(article(page)).toContainText("early 3");
+    await expect(page).toHaveTitle("edit.md - Hushmark");
+  });
+
+  test("does not clear a selection the reader is making", async ({ page }) => {
+    const write = await openEditable(page);
+    await page.evaluate(() => {
+      window.getSelection()!.selectAllChildren(document.querySelector("h1")!);
+    });
+
+    write(edited);
+    await save(page, "2");
+    await page.waitForTimeout(2000);
+    expect(await page.evaluate(() => window.getSelection()!.toString())).toContain("Title");
+    await expect(article(page)).not.toContainText("added 14");
+
+    await page.evaluate(() => window.getSelection()!.removeAllRanges());
+    await expect(article(page)).toContainText("added 14");
+  });
+});
+
 test.describe("remote images", () => {
   const IMAGE_URL = "https://images.example/late.svg";
   const TALL_IMAGE = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="900"/>';
@@ -738,6 +940,8 @@ test.describe("macOS frontend", () => {
   test("native menu commands drive the reader and receive its state", async ({ page }) => {
     await open(page, { doc: "linked-doc.md", platform: "macos" });
 
+    await emit(page, "hushmark://macos-menu", "macos-reload");
+    await expect.poll(() => commands(page, "reload_document")).toHaveLength(1);
     await emit(page, "hushmark://macos-menu", "macos-zoom-in");
     await expect.poll(() => zoomFactor(page)).toBe("1.1");
     await emit(page, "hushmark://macos-menu", "macos-full-width");

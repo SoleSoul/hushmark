@@ -11,6 +11,7 @@ function documentView(name: string): NavigationView {
       fileName: `${name}.md`,
       html: "<p></p>",
       error: null,
+      version: null,
     },
     fragment: null,
   };

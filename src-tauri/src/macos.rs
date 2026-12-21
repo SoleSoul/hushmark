@@ -24,6 +24,7 @@ const MENU_BACK: &str = "macos-back";
 const MENU_FORWARD: &str = "macos-forward";
 const MENU_HOME: &str = "macos-home";
 const MENU_HELP: &str = "macos-help";
+const MENU_RELOAD: &str = "macos-reload";
 const MENU_PAGE: &str = "macos-page";
 const MENU_FULL_WIDTH: &str = "macos-full-width";
 const MENU_ZOOM_IN: &str = "macos-zoom-in";
@@ -48,6 +49,7 @@ pub(crate) struct MacosMenuItems {
     print: MenuItem<Wry>,
     back: MenuItem<Wry>,
     forward: MenuItem<Wry>,
+    reload: MenuItem<Wry>,
     page: CheckMenuItem<Wry>,
     full_width: CheckMenuItem<Wry>,
     zoom_in: MenuItem<Wry>,
@@ -61,6 +63,7 @@ pub(crate) struct MacosMenuState {
     can_go_back: bool,
     can_go_forward: bool,
     can_print_document: bool,
+    can_reload: bool,
     has_document: bool,
     layout: DocumentLayout,
 }
@@ -141,6 +144,7 @@ fn setup_menu(app: &mut App<Wry>) -> Result<(), Box<dyn std::error::Error>> {
         .item(&home)
         .build()?;
 
+    let reload = menu_item(app, MENU_RELOAD, "Reload", false, Some("CmdOrCtrl+R"))?;
     let page = CheckMenuItemBuilder::with_id(MENU_PAGE, "Page")
         .enabled(false)
         .checked(true)
@@ -167,6 +171,8 @@ fn setup_menu(app: &mut App<Wry>) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let full_screen = PredefinedMenuItem::fullscreen(app, Some("Enter Full Screen"))?;
     let view_menu = SubmenuBuilder::new(app, "View")
+        .item(&reload)
+        .separator()
         .item(&page)
         .item(&full_width)
         .separator()
@@ -220,6 +226,7 @@ fn setup_menu(app: &mut App<Wry>) -> Result<(), Box<dyn std::error::Error>> {
         print,
         back,
         forward,
+        reload,
         page,
         full_width,
         zoom_in,
@@ -280,6 +287,7 @@ fn is_frontend_menu_command(command: &str) -> bool {
             | MENU_FORWARD
             | MENU_HOME
             | MENU_HELP
+            | MENU_RELOAD
             | MENU_PAGE
             | MENU_FULL_WIDTH
             | MENU_ZOOM_IN
@@ -345,6 +353,7 @@ pub(crate) fn update_macos_menu_state(
     set_enabled(&menu.print, state.can_print_document)?;
     set_enabled(&menu.back, state.can_go_back)?;
     set_enabled(&menu.forward, state.can_go_forward)?;
+    set_enabled(&menu.reload, state.can_reload)?;
     set_enabled(&menu.zoom_in, state.has_document)?;
     set_enabled(&menu.zoom_out, state.has_document)?;
     set_enabled(&menu.actual_size, state.has_document)?;
@@ -501,6 +510,7 @@ mod tests {
             file_name: file_name.map(str::to_owned),
             html: None,
             error: error.map(str::to_owned),
+            version: None,
         }
     }
 

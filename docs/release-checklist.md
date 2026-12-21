@@ -153,6 +153,7 @@ The full manual list below remains the reference when those areas change:
 - Check Ctrl+O from Home and from an open document.
 - Check Ctrl+H enters Home history and Alt+Left/Alt+Right move between Home and the document.
 - Check Ctrl++/Ctrl+=, Ctrl+-, Ctrl+0, and Ctrl+MouseWheel across the 50%-200% zoom range.
+- Edit and save the open file in another program and confirm it reloads without a flash or a change of place. Check F5 and Ctrl+R do the same, and that Back still works afterwards.
 - Check Ctrl+L toggles Page and Full Width without changing the apparent scale of text, images, or spacing, and without losing the reading position. At the default 900px window width and 100% zoom, confirm the text edges do not move.
 - On macOS, check Command-L performs the same layout toggle and both direct native View-menu choices remain synchronized with it.
 - On macOS, check Command-O and File → Open from both Home / Help and an open document, then navigate Back and Forward and confirm the native window title switches between each document name and Hushmark.

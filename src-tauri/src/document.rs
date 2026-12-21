@@ -5,6 +5,7 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Component, Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 use ammonia::Builder;
@@ -24,6 +25,8 @@ pub struct LoadedDocument {
     pub file_name: Option<String>,
     pub html: Option<String>,
     pub error: Option<String>,
+    /// See `document_version`. `None` when the file was missing.
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +44,7 @@ impl LoadedDocument {
             file_name: None,
             html: None,
             error: None,
+            version: None,
         }
     }
 
@@ -51,6 +55,7 @@ impl LoadedDocument {
             file_name: Some(file_name(path)),
             html: Some(html),
             error: None,
+            version: None,
         }
     }
 
@@ -61,8 +66,36 @@ impl LoadedDocument {
             file_name: Some(file_name(path)),
             html: None,
             error: Some(error),
+            version: None,
         }
     }
+
+    fn with_version(self, version: Option<String>) -> Self {
+        Self { version, ..self }
+    }
+}
+
+/// Changes whenever the file is written, so the reader can tell that the
+/// document it shows is out of date. `None` when the file cannot be found or is
+/// not one that `reload_markdown_file` accepts.
+pub fn document_version(path: &Path, launch_path: Option<&Path>) -> Option<String> {
+    can_reload(path, launch_path)
+        .then(|| file_version(path))
+        .flatten()
+}
+
+fn can_reload(path: &Path, launch_path: Option<&Path>) -> bool {
+    is_markdown_path(path) || launch_path == Some(path)
+}
+
+fn file_version(path: &Path) -> Option<String> {
+    let metadata = fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |duration| duration.as_nanos());
+    Some(format!("{modified}-{}", metadata.len()))
 }
 
 pub fn load_initial_document_from_arg(arg: Option<OsString>) -> LoadedDocument {
@@ -81,7 +114,9 @@ fn load_markdown_file_with_navigation_root(
     path: PathBuf,
     navigation_root: Option<PathBuf>,
 ) -> LoadedDocument {
-    match fs::read_to_string(&path) {
+    // Taken before reading, so a write during the read counts as a later change.
+    let version = file_version(&path);
+    let document = match fs::read_to_string(&path) {
         Ok(markdown) => {
             let html = render_markdown_file_to_safe_html(&markdown, &path);
             LoadedDocument::loaded(&path, navigation_root.as_deref(), html)
@@ -91,22 +126,44 @@ fn load_markdown_file_with_navigation_root(
             navigation_root.as_deref(),
             read_error_message(&path, error),
         ),
-    }
+    };
+    document.with_version(version)
 }
 
 pub fn load_dropped_markdown_file(path: PathBuf) -> LoadedDocument {
+    let navigation_root = navigation_root_for_document_path(&path);
     if !is_markdown_path(&path) {
-        return LoadedDocument::failed(
-            &path,
-            navigation_root_for_document_path(&path).as_deref(),
-            format!(
-                "Only .md and .markdown files can be opened here. {} was not opened.",
-                path.display()
-            ),
-        );
+        return unsupported_document(&path, navigation_root.as_deref());
     }
 
-    load_markdown_file(path)
+    load_markdown_file_with_navigation_root(path, navigation_root)
+}
+
+/// Reads an open document again, keeping the folder its links may reach. Only
+/// the file named at launch may have another extension.
+pub fn reload_markdown_file(
+    path: PathBuf,
+    navigation_root: Option<PathBuf>,
+    launch_path: Option<&Path>,
+) -> LoadedDocument {
+    if !can_reload(&path, launch_path) {
+        return unsupported_document(&path, navigation_root.as_deref());
+    }
+
+    // A file that was missing at first had no folder to resolve links in.
+    let navigation_root = navigation_root.or_else(|| navigation_root_for_document_path(&path));
+    load_markdown_file_with_navigation_root(path, navigation_root)
+}
+
+fn unsupported_document(path: &Path, navigation_root: Option<&Path>) -> LoadedDocument {
+    LoadedDocument::failed(
+        path,
+        navigation_root,
+        format!(
+            "Only .md and .markdown files can be opened here. {} was not opened.",
+            path.display()
+        ),
+    )
 }
 
 pub fn load_linked_markdown_file(
@@ -1138,9 +1195,10 @@ mod tests {
     use pulldown_cmark::Options;
 
     use super::{
-        is_markdown_path, load_dropped_markdown_file, load_initial_document_from_arg,
-        load_linked_markdown_file, load_markdown_file, markdown_options, markup_end,
-        render_document_to_safe_html, render_markdown_to_safe_html, tag_attribute,
+        document_version, is_markdown_path, load_dropped_markdown_file,
+        load_initial_document_from_arg, load_linked_markdown_file, load_markdown_file,
+        markdown_options, markup_end, reload_markdown_file, render_document_to_safe_html,
+        render_markdown_to_safe_html, tag_attribute,
     };
 
     #[test]
@@ -2303,6 +2361,53 @@ mod tests {
         assert!(html.contains("<div id=\"authored:details\">Text</div>"));
         assert!(html.contains("<p>Text</p>"));
         assert!(render_markdown_to_safe_html("# authored:intro").contains("id=\"authored-intro\""));
+    }
+
+    #[test]
+    fn document_versions_follow_the_file() {
+        let fixture = TestFixture::new("version");
+        let path = fixture.path.join("doc.md");
+        assert_eq!(document_version(&path, None), None);
+        assert_eq!(load_markdown_file(path.clone()).version, None);
+
+        fs::write(&path, "# One").expect("write document");
+        let first = load_markdown_file(path.clone());
+        assert!(first.version.is_some());
+        assert_eq!(first.version, document_version(&path, None));
+
+        fs::write(&path, "# Longer").expect("write document");
+        assert_ne!(first.version, document_version(&path, None));
+    }
+
+    #[test]
+    fn reloading_keeps_the_navigation_root_and_rejects_other_files() {
+        let fixture = TestFixture::new("reload");
+        let folder = fixture.path.join("nested");
+        fs::create_dir(&folder).expect("create folder");
+        let path = folder.join("doc.md");
+        let text = folder.join("notes.txt");
+        fs::write(&path, "# Title").expect("write document");
+        fs::write(&text, "# Notes").expect("write text");
+        let root = Some(fixture.path.clone());
+
+        let reloaded = reload_markdown_file(path.clone(), root.clone(), None);
+        assert!(reloaded.html.is_some_and(|html| html.contains("Title")));
+        assert_eq!(
+            reloaded.navigation_root,
+            Some(fixture.path.display().to_string())
+        );
+        assert!(reload_markdown_file(path, None, None)
+            .navigation_root
+            .is_some());
+        assert_eq!(document_version(&text, None), None);
+        assert!(document_version(&text, Some(&text)).is_some());
+
+        assert!(reload_markdown_file(text.clone(), root.clone(), None)
+            .error
+            .is_some());
+        assert!(reload_markdown_file(text.clone(), root, Some(&text))
+            .html
+            .is_some());
     }
 
     #[test]

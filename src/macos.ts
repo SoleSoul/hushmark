@@ -10,6 +10,7 @@ type MacosMenuCommand =
   | "macos-forward"
   | "macos-home"
   | "macos-help"
+  | "macos-reload"
   | "macos-page"
   | "macos-full-width"
   | "macos-zoom-in"
@@ -61,6 +62,9 @@ function handleMenuCommand(
     case "macos-home":
     case "macos-help":
       handlers.showHome();
+      break;
+    case "macos-reload":
+      handlers.reload();
       break;
     case "macos-page":
       handlers.setLayout("page");

@@ -15,6 +15,8 @@
 
   const harness = {
     calls: [],
+    // Set by tests to simulate a write; versions of files never written are "1".
+    versions: {},
     dialogResult: null,
     pendingOpenDocuments: window.__initialPendingOpenDocuments ?? [],
     emit(event, payload) {
@@ -28,12 +30,14 @@
   };
   window.__hushmark = harness;
 
+  const versionOf = (path) => harness.versions[path] ?? "1";
+
   async function loadDocument(path) {
     const fileName = path.split("/").pop();
     const html = await window.__readFixture(path.slice(root.length + 1));
     return html === null
-      ? { path, navigationRoot: root, fileName, html: null, error: `Hushmark could not find ${path}.` }
-      : { path, navigationRoot: root, fileName, html, error: null };
+      ? { path, navigationRoot: root, fileName, html: null, error: `Hushmark could not find ${path}.`, version: null }
+      : { path, navigationRoot: root, fileName, html, error: null, version: versionOf(path) };
   }
 
   const commands = {
@@ -44,10 +48,12 @@
         capabilities: { setup: false },
         document: doc
           ? await loadDocument(`${root}/${doc}`)
-          : { path: null, navigationRoot: null, fileName: null, html: null, error: null },
+          : { path: null, navigationRoot: null, fileName: null, html: null, error: null, version: null },
       };
     },
     load_dropped_document: ({ path }) => loadDocument(path),
+    reload_document: ({ path }) => loadDocument(path),
+    document_version: ({ path }) => versionOf(path),
     async load_linked_document({ currentPath, href }) {
       const [target, fragment] = href.split("#");
       const resolved = new URL(decodeURIComponent(target), `file://${currentPath}`).pathname;

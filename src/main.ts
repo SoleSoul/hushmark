@@ -19,7 +19,10 @@ import {
   restoreRequestedDocumentPosition,
   restoreScrollAfterRender,
 } from "./documentPresentation";
+import type { WatchedDocument } from "./documentWatch";
 import type { DocumentPositionRequest } from "./documentPresentation";
+import { keepOpenDetails, keepPlace } from "./documentReload";
+import { watchDocument } from "./documentWatch";
 import { createHomeView } from "./homeView";
 import { reportLaunchCheck } from "./launchCheck";
 import { classifyDocumentLink, findFragmentTarget } from "./links";
@@ -47,6 +50,9 @@ import { documentWindowTitle, ERROR_WINDOW_TITLE } from "./windowTitle";
 
 type AppMode = "reader" | "setup";
 
+// How long a text selection postpones an automatic reload.
+const SELECTION_HOLD_MS = 30_000;
+
 const appElement = document.querySelector<HTMLElement>("main.app");
 
 if (!appElement) {
@@ -66,6 +72,7 @@ let documentViewPreferences: DocumentViewPreferences = {
   ...DEFAULT_DOCUMENT_VIEW,
 };
 let documentRenderId = 0;
+let selectionChangedAt = 0;
 let platformOpenQueue = Promise.resolve();
 let platformShell: PlatformShell = defaultPlatformShell;
 
@@ -78,6 +85,9 @@ document.addEventListener("keydown", handleNavigationKeydown, {
 document.addEventListener("wheel", handleDocumentWheel, {
   capture: true,
   passive: false,
+});
+document.addEventListener("selectionchange", () => {
+  selectionChangedAt = Date.now();
 });
 window.addEventListener("popstate", handleHistoryPopState);
 
@@ -168,6 +178,107 @@ function renderDocument(
     console.warn("failed to finish preparing the document", error);
     commit();
   });
+}
+
+// Reads the shown file again and swaps in its new contents without a loading
+// screen, keeping the reader's place and the Back/Forward history.
+async function reloadDocument(reason: "requested" | "changed"): Promise<void> {
+  const entry = navigation.activeEntry;
+  const shown = currentDocument;
+  if (!canReload() || entry?.view.kind !== "document" || !shown?.path) {
+    return;
+  }
+
+  documentRenderId += 1;
+  const renderId = documentRenderId;
+  const { fragment } = entry.view;
+  const adopt = (documentView: LoadedDocument): void => {
+    currentDocument = documentView;
+    entry.view = { kind: "document", document: documentView, fragment };
+  };
+
+  const reloaded = await invoke<LoadedDocument>("reload_document", {
+    path: shown.path,
+    navigationRoot: shown.navigationRoot,
+  });
+  if (renderId !== documentRenderId) {
+    return;
+  }
+
+  if (reloaded.error && !shown.error) {
+    // Keep what the reader has rather than replacing it with an error. The old
+    // version stays recorded, so a file that was busy is tried again.
+    if (reason === "requested") {
+      showDocumentMessage("This file could not be reloaded.", reloaded.error);
+    }
+    return;
+  }
+
+  if (shown.error) {
+    adopt(reloaded);
+    if (reloaded.error !== shown.error) {
+      renderDocument(reloaded);
+    }
+    return;
+  }
+
+  if (reloaded.html === shown.html) {
+    adopt(reloaded);
+    clearDocumentMessage();
+    return;
+  }
+
+  const { article, ready } = prepareDocumentArticle(reloaded.html ?? "");
+  article.addEventListener("click", handleDocumentLinkClick);
+  try {
+    await ready;
+  } catch (error) {
+    console.warn("failed to finish preparing the reloaded document", error);
+  }
+  // A document that has just been shown gets its place in the next frame.
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
+
+  const outgoing = currentArticle();
+  if (renderId !== documentRenderId || !outgoing) {
+    return;
+  }
+
+  keepOpenDetails(outgoing, article);
+  const restore = keepPlace(outgoing, article);
+  app.replaceChildren(article);
+  adopt(reloaded);
+  restoreAndHoldPosition(article, restore);
+}
+
+// True when the current document, or the reason it could not be opened, is on
+// screen, rather than Home, setup, or the loading screen of another document.
+function canReload(): boolean {
+  return (
+    currentMode === "reader" &&
+    Boolean(currentDocument?.path) &&
+    (currentDocument?.error
+      ? app.querySelector(":scope > .state--error") !== null
+      : currentArticle() !== null)
+  );
+}
+
+function requestReload(): void {
+  void reloadDocument("requested").catch((error) => {
+    console.warn("failed to reload the document", error);
+  });
+}
+
+// The document that may be reloaded when its file changes. Nothing is reloaded
+// while the window is hidden or the reader is busy with a text selection, which
+// a reload would clear.
+function watchedDocument(): WatchedDocument | null {
+  const isSelecting =
+    window.getSelection()?.isCollapsed === false &&
+    Date.now() - selectionChangedAt < SELECTION_HOLD_MS;
+  if (document.hidden || isSelecting || !canReload() || !currentDocument?.path) {
+    return null;
+  }
+  return { path: currentDocument.path, version: currentDocument.version };
 }
 
 function renderHome(scrollY = 0): void {
@@ -465,6 +576,16 @@ function handleNavigationKeydown(event: KeyboardEvent): void {
     return;
   }
 
+  // Handled in every view, because the WebView's own reload would restart
+  // Hushmark and lose the open document and its history.
+  if (isAppShortcut(event, SHORTCUTS.reload, currentPlatform)) {
+    event.preventDefault();
+    if (!event.repeat) {
+      requestReload();
+    }
+    return;
+  }
+
   if (isAppShortcut(event, SHORTCUTS.home, currentPlatform)) {
     event.preventDefault();
     if (!event.repeat) {
@@ -653,6 +774,16 @@ function showDocumentMessage(heading: string, detail: string): void {
   message.scrollIntoView({ block: "nearest" });
 }
 
+function clearDocumentMessage(): void {
+  const article = currentArticle();
+  const message = article?.querySelector(".document-message");
+  if (article && message) {
+    const restore = keepPlace(article, article);
+    message.remove();
+    restore();
+  }
+}
+
 async function openTopLevelDocument(path: string): Promise<void> {
   const openedFromHome = navigation.activeEntry?.view.kind === "home";
   saveActiveReadingPosition();
@@ -707,6 +838,7 @@ function syncPlatformShellState(): void {
     canGoBack: navigation.canGoBack,
     canGoForward: navigation.canGoForward,
     canPrintDocument: hasOpenDocument(),
+    canReload: canReload(),
     hasDocument: hasOpenDocument(),
     layout: documentViewPreferences.layout,
   }).catch((error) => {
@@ -751,6 +883,7 @@ async function start(): Promise<void> {
         goBack,
         goForward,
         showHome: pushHomeNavigation,
+        reload: requestReload,
         setLayout: setDocumentLayout,
         zoomIn: () => changeDocumentZoom(DOCUMENT_ZOOM_STEP),
         zoomOut: () => changeDocumentZoom(-DOCUMENT_ZOOM_STEP),
@@ -779,6 +912,12 @@ async function start(): Promise<void> {
     } catch (error) {
       console.warn("failed to receive pending open-document events", error);
     }
+
+    watchDocument({
+      shown: watchedDocument,
+      readVersion: (path) => invoke<string | null>("document_version", { path }),
+      reload: () => reloadDocument("changed"),
+    });
 
     if (startupView.launchCheck) {
       void reportLaunchCheck(app);

@@ -4,6 +4,8 @@ export type LoadedDocument = {
   fileName: string | null;
   html: string | null;
   error: string | null;
+  // Identifies the file contents on disk; null when the file was missing.
+  version: string | null;
 };
 
 export type SetupMessage = {

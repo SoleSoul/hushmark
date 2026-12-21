@@ -12,7 +12,8 @@ mod startup;
 use std::path::PathBuf;
 
 use document::{
-    load_dropped_markdown_file, load_initial_document_from_arg, load_linked_markdown_file,
+    document_version as current_document_version, load_dropped_markdown_file,
+    load_initial_document_from_arg, load_linked_markdown_file, reload_markdown_file,
     LinkedDocument, LoadedDocument,
 };
 use serde::Serialize;
@@ -109,6 +110,26 @@ fn load_linked_document(
     linked_document
 }
 
+/// Runs off the main thread, like `document_version`, so a slow disk or network
+/// folder cannot freeze the window while a document is being read.
+#[tauri::command(async)]
+fn reload_document(path: String, navigation_root: Option<String>) -> LoadedDocument {
+    reload_markdown_file(
+        PathBuf::from(path),
+        navigation_root.map(PathBuf::from),
+        launch_path().as_deref(),
+    )
+}
+
+#[tauri::command(async)]
+fn document_version(path: String) -> Option<String> {
+    current_document_version(&PathBuf::from(path), launch_path().as_deref())
+}
+
+fn launch_path() -> Option<PathBuf> {
+    first_document_arg(std::env::args_os().skip(1)).map(PathBuf::from)
+}
+
 #[cfg(windows)]
 #[tauri::command]
 fn get_setup_status() -> Result<SetupStatus, String> {
@@ -199,6 +220,8 @@ pub fn run() {
         load_initial_view,
         load_dropped_document,
         load_linked_document,
+        reload_document,
+        document_version,
         finish_launch_check,
         get_setup_status,
         toggle_install,
@@ -213,6 +236,8 @@ pub fn run() {
         load_initial_view,
         load_dropped_document,
         load_linked_document,
+        reload_document,
+        document_version,
         finish_launch_check,
         open_external_link
     ]);
@@ -222,6 +247,8 @@ pub fn run() {
         load_initial_view,
         load_dropped_document,
         load_linked_document,
+        reload_document,
+        document_version,
         finish_launch_check,
         open_external_link,
         macos::macos_frontend_ready,
@@ -267,6 +294,7 @@ mod title_tests {
             file_name: Some("notes.md".to_string()),
             html: Some("<h1>Notes</h1>".to_string()),
             error: None,
+            version: None,
         };
 
         assert_eq!(default_window_title(&document), "notes.md - Hushmark");

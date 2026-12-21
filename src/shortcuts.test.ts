@@ -4,11 +4,12 @@ import { isAppShortcut, SHORTCUTS } from "./shortcuts";
 function keydown(
   key: string,
   modifiers: Partial<
-    Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">
+    Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">
   > = {},
 ): KeyboardEvent {
   return {
     key,
+    code: "",
     ctrlKey: false,
     metaKey: false,
     altKey: false,
@@ -53,5 +54,30 @@ describe("isAppShortcut", () => {
     expect(isAppShortcut(keydown("ArrowLeft", { altKey: true }), SHORTCUTS.back, "linux")).toBe(true);
     expect(isAppShortcut(keydown("BrowserBack"), SHORTCUTS.back, "linux")).toBe(true);
     expect(isAppShortcut(keydown("ArrowLeft"), SHORTCUTS.back, "linux")).toBe(false);
+  });
+
+  it("covers every WebView reload key, so none restarts Hushmark", () => {
+    for (const [key, modifiers] of [
+      ["F5", {}],
+      ["F5", { shiftKey: true }],
+      ["F5", { ctrlKey: true }],
+      ["r", { ctrlKey: true }],
+      ["R", { ctrlKey: true, shiftKey: true }],
+      ["BrowserRefresh", {}],
+    ] as const) {
+      expect(isAppShortcut(keydown(key, modifiers), SHORTCUTS.reload, "windows")).toBe(true);
+    }
+    expect(isAppShortcut(keydown("r", { metaKey: true }), SHORTCUTS.reload, "macos")).toBe(true);
+    expect(isAppShortcut(keydown("r"), SHORTCUTS.reload, "windows")).toBe(false);
+  });
+
+  it("finds letters by position on keyboards without Latin letters", () => {
+    const hebrew = keydown("\u05e8", { code: "KeyR", ctrlKey: true });
+    expect(isAppShortcut(hebrew, SHORTCUTS.reload, "windows")).toBe(true);
+    expect(isAppShortcut(hebrew, SHORTCUTS.open, "windows")).toBe(false);
+    // Latin layouts that move letters, such as Dvorak, go by the letter.
+    const dvorak = keydown("p", { code: "KeyR", ctrlKey: true });
+    expect(isAppShortcut(dvorak, SHORTCUTS.reload, "windows")).toBe(false);
+    expect(isAppShortcut(dvorak, SHORTCUTS.print, "windows")).toBe(true);
   });
 });

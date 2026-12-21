@@ -9,6 +9,7 @@ function loadedDocument(overrides: Partial<LoadedDocument>): LoadedDocument {
     fileName: "notes.md",
     html: "<p></p>",
     error: null,
+    version: null,
     ...overrides,
   };
 }

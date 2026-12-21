@@ -21,6 +21,7 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     title: "Files",
     shortcuts: [
       { action: "Open a Markdown file", definition: SHORTCUTS.open },
+      { action: "Reload the current document", definition: SHORTCUTS.reload },
       { action: "Print the current document", definition: SHORTCUTS.print },
     ],
   },

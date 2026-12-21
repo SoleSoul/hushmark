@@ -40,6 +40,20 @@ export const SHORTCUTS = {
       displayKeys: ["⌘P"],
     },
   },
+  reload: {
+    default: {
+      chords: [
+        { keys: ["F5", "BrowserRefresh"], modifier: "none", shift: "allowed" },
+        { keys: ["F5", "BrowserRefresh", "r"], modifier: "control", shift: "allowed" },
+      ],
+      displayKeys: ["F5"],
+    },
+    macos: {
+      chords: [{ keys: ["r"], modifier: "command", shift: "allowed" }],
+      displayKeys: ["⌘R"],
+      ariaLabel: "Command R",
+    },
+  },
   home: {
     default: {
       chords: [{ keys: ["h"], modifier: "control" }],
@@ -182,7 +196,7 @@ function shortcutForPlatform(
 }
 
 function matchesChord(event: KeyboardEvent, chord: ShortcutChord): boolean {
-  const eventKey = event.key.toLowerCase();
+  const eventKey = pressedKey(event);
   const keyMatches = chord.keys.some(
     (key) => eventKey === key.toLowerCase(),
   );
@@ -192,6 +206,14 @@ function matchesChord(event: KeyboardEvent, chord: ShortcutChord): boolean {
     (shift === "required" ? event.shiftKey : !event.shiftKey);
 
   return keyMatches && shiftMatches && matchesModifier(event, chord.modifier);
+}
+
+// Keyboards without Latin letters, such as Hebrew, report their own letter. The
+// WebView's built-in shortcuts go by the key's position then, and so do these.
+function pressedKey(event: KeyboardEvent): string {
+  const isOtherLetter = event.key.length === 1 && event.key > "\u007f";
+  const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
+  return (isOtherLetter && letter ? letter : event.key).toLowerCase();
 }
 
 function matchesModifier(
