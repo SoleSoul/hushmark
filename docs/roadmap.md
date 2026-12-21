@@ -44,10 +44,10 @@ These came out of the October 2026 quality review. Each needs an explicit produc
 
 ### Reading behavior
 
-A November 2026 comparison with zathura-markdown (a Markdown plugin for the zathura document viewer) found nothing to adopt from its rendering, which is weaker than Hushmark's, but showed that even a deliberately minimal reader ships reload, find, and a heading outline, and presents them without persistent chrome. That supports deciding Reload and Find in page below, and the table-of-contents view under Later Ideas, rather than leaving reload and find to the WebView.
+A November 2026 comparison with zathura-markdown (a Markdown plugin for the zathura document viewer) found nothing to adopt from its rendering, which is weaker than Hushmark's, but showed that even a deliberately minimal reader ships reload, find, and a heading outline, and presents them without persistent chrome. That supported implementing Reload, and supports the table-of-contents view under Later Ideas.
 
-- **Reload.** F5 is WebView behavior, not a Hushmark command: it restarts the frontend, which reloads the document Hushmark was launched with, losing Back/Forward history and returning linked or Ctrl+O documents to the launch file or Home. Decide whether to add a deliberate Reload that re-reads the current file while keeping its reading position and history, and whether to list it on the Help page. Automatic reload when the file changes on disk is a separate, optional idea; zathura does it by default and keeps the reader's place, which suits documents being written or generated alongside the reader. Either form can restore the existing semantic reading position (`docs/document-view.md`) after the re-render, as already happens across zoom and layout reflow, though edits above the reading line may shift the structural bookmark and need a fallback.
-- **Find in page.** Ctrl+F comes from the WebView rather than Hushmark. It is expected to work in WebView2 on Windows but not in WebKitGTK or WKWebView; verify each platform, then decide whether to list it on Help only where it works or to provide a minimal find overlay everywhere. A Hushmark-owned find would behave the same on every platform. zathura's shape fits Hushmark's restraint: a one-line prompt that appears only while typing, highlighted matches, and keys to step to the next and previous match, with nothing left on screen afterwards.
+- **Reload.** Decided and implemented December 2026: automatic reload when the file changes, and F5 / Ctrl+R / Command-R. See `docs/document-view.md`.
+- **Find in page.** Ctrl+F opens the WebView's own find bar, which the project owner confirmed in December 2026 and considers sufficient. WebView2 provides one. WebKitGTK and WKWebView are not known to, so check Linux and macOS before listing Ctrl+F on Help or in the README.
 - **Remembered zoom and layout.** Zoom and layout deliberately reset to Page at 100% on every launch. Reconsider remembering the last zoom level for readers who always need larger text; this would be persisted state, not a settings surface.
 - **Dark appearance.** The reader stays light on every platform until a shared dark reader design exists. Decide whether to design one, for example a warm dark paper that follows the operating-system appearance.
 - **Help shortcut.** Ctrl+H usually means History or Replace elsewhere. Consider adding F1 as a conventional alternative.
@@ -56,6 +56,32 @@ A November 2026 comparison with zathura-markdown (a Markdown plugin for the zath
 
 - **Folder boundary.** Local images must stay inside the opened document's folder, and Markdown links inside the first opened document's folder, so `docs/guide.md` cannot show `../assets/diagram.png`. Consider a wider read-only boundary, such as the enclosing Git repository, and record the security reasoning.
 - **Markdown extensions.** Candidates: footnotes (a `pulldown-cmark` option plus styling), GitHub alert blockquotes (`> [!NOTE]`), bare-URL autolinks, GitHub-compatible heading ids, and restrained syntax highlighting for fenced code.
+
+### Suggestions from the December 2026 review
+
+Product suggestions made alongside `docs/quality-review-2026-12.md`. None is accepted yet. They are in suggested order.
+
+1. **Copy with the mouse.** The context menu is disabled entirely, so selected text can only be copied with the keyboard, or from the macOS Edit menu. A menu with only Copy, shown when text is selected, would be enough.
+2. **Contents page.** The table-of-contents view under Later Ideas: opened by a key, shown like Home, and gone once a heading is chosen.
+3. **Clickable bare URLs and restrained code coloring.** The two Markdown extensions with the most use in the sample below. Code coloring should stay within the reader's muted palette.
+4. **Say that remote images use the network.** Opening a document requests its remote images, which tells their servers that it was opened. State this in the README, and consider whether a quiet reader should ask first.
+5. **README and signing.** See Presentation and distribution below. The screenshot is the quick win; signing matters most once people outside the project install Hushmark.
+
+Considered and rejected: making the actions on Home clickable. Home is meant to feel like a printed contents page; see `docs/reader-design.md`.
+
+How often each feature appears in 687 distinct READMEs and changelogs from the project's npm and Cargo dependencies. Package documentation is not the same as readers' own notes, so treat this as a hint about order rather than proof of need:
+
+| Feature | Documents |
+| --- | --- |
+| Fenced code with a language | 52% |
+| Six or more headings | 46% |
+| Remote images | 45% |
+| Bare URLs | 25% |
+| Tables | 9% |
+| GitHub alerts | 1% |
+| Footnotes, mathematics, Mermaid | under 1% each |
+
+Of 769 links to a heading or anchor in the same document, 718 work, 37 would work only with GitHub-compatible heading ids, and 14 have no target.
 
 ### Dependencies
 
