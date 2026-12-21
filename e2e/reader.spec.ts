@@ -190,7 +190,8 @@ test.describe("reader", () => {
       ["Heading", "#third"],
     ]) {
       await page.getByRole("link", { name: link }).click();
-      await expect.poll(async () => Math.abs(await topOf(page, target))).toBeLessThan(2);
+      // An empty anchor can sit a few pixels above its heading's own box.
+      await expect.poll(async () => Math.abs(await topOf(page, target))).toBeLessThan(5);
       await page.keyboard.press("Alt+ArrowLeft");
       await expect(page.getByRole("link", { name: link })).toBeInViewport();
     }
@@ -268,6 +269,13 @@ test.describe("reader", () => {
     });
     // The line is 30% down the window; put it in the margin above the heading.
     const start = await scrollElementTo(page, "#here", 700 * 0.3 + 12);
+
+    // The gap itself is kept, not rounded to the edge of a paragraph.
+    await page.keyboard.press("Control+h");
+    await expect(home(page)).toBeVisible();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(article(page)).toBeVisible();
+    await expectElementNear(page, "#here", start);
 
     await page.keyboard.press("Control+l");
 
@@ -654,7 +662,7 @@ test.describe("remote images", () => {
 
   // The image sits inside the viewport, above the reading line. Browsers' own
   // scroll anchoring keeps the image still there and lets the text move.
-  const PASSAGE_TOP = 140;
+  const PASSAGE_TOP = 120;
 
   async function returnToPassageBelowImage(page: Page): Promise<void> {
     await open(page, { doc: "remote.md", html });

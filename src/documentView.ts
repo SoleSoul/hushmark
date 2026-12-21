@@ -113,10 +113,8 @@ export function captureDocumentReadingPosition(
   }
 
   const rect = anchor.getBoundingClientRect();
-  const anchorFraction = Math.min(
-    1,
-    Math.max(0, (referenceY - rect.top) / Math.max(rect.height, 1)),
-  );
+  // Below 0 or above 1 when the reading line is in the gap beside the block.
+  const anchorFraction = (referenceY - rect.top) / Math.max(rect.height, 1);
 
   return {
     anchorId: anchor.id || null,
