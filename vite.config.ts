@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import tauriConfig from "./src-tauri/tauri.conf.json";
 
 const KATEX_STYLESHEET_SUFFIX = "/katex/dist/katex.min.css";
 
@@ -40,6 +41,16 @@ function useModernKatexFonts(): Plugin {
 export default defineConfig({
   clearScreen: false,
   plugins: [useModernKatexFonts()],
+  build: {
+    // The app's policy blocks data: fonts, so even small ones stay files.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+  },
+  // Previews, including the browser tests, run under the released app's policy.
+  preview: {
+    headers: {
+      "Content-Security-Policy": tauriConfig.app.security.csp,
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 1420,

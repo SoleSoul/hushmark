@@ -72,6 +72,11 @@ impl Placeholders {
         token
     }
 
+    /// The unguessable start of every token in this render.
+    pub(crate) fn token_prefix(&self) -> &str {
+        &self.prefix
+    }
+
     /// Attribute values the sanitizer must allow for the given slots.
     pub(crate) fn allowed_attribute_values(&self, slots: &[Slot]) -> Vec<String> {
         self.replacements

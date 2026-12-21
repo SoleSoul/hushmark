@@ -1,14 +1,27 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+
+const FIXTURES = join(import.meta.dirname, "fixtures");
 
 type Platform = "linux" | "windows" | "macos";
 
 type OpenOptions = {
   doc?: string;
+  /** Rendered HTML to serve as `doc` instead of an exported example. */
+  html?: string;
   platform?: Platform;
   pendingOpenDocuments?: string[];
 };
 
-async function open(page: Page, { doc, platform = "linux", pendingOpenDocuments }: OpenOptions = {}) {
+async function open(page: Page, { doc, html, platform = "linux", pendingOpenDocuments }: OpenOptions = {}) {
+  await page.exposeFunction("__readFixture", (name: string) => {
+    if (html !== undefined && name === doc) {
+      return html;
+    }
+    const fixture = join(FIXTURES, `${name}.html`);
+    return existsSync(fixture) ? readFileSync(fixture, "utf8") : null;
+  });
   await page.addInitScript((pending) => {
     (window as unknown as { __initialPendingOpenDocuments?: string[] }).__initialPendingOpenDocuments =
       pending;
@@ -17,17 +30,23 @@ async function open(page: Page, { doc, platform = "linux", pendingOpenDocuments 
       (window as unknown as { __printCount: number }).__printCount += 1;
     };
   }, pendingOpenDocuments ?? []);
+  await page.addInitScript({ path: join(import.meta.dirname, "harness.js") });
 
   const query = new URLSearchParams({ platform });
   if (doc) {
     query.set("doc", doc);
   }
-  await page.goto(`/e2e/harness.html?${query}`);
-  await expect(page.locator("#app > .document, #app > .home")).toBeVisible();
+  await page.goto(`/?${query}`);
+  await expect(page.locator(".app > .document, .app > .home")).toBeVisible();
 }
 
-const article = (page: Page) => page.locator("#app > .document");
-const home = (page: Page) => page.locator("#app > .home");
+const article = (page: Page) => page.locator(".app > .document");
+const home = (page: Page) => page.locator(".app > .home");
+
+function mermaidBlock(source: string): string {
+  const escaped = source.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  return `<pre><code class="mermaid-source">${escaped}</code></pre>`;
+}
 
 function topOf(page: Page, selector: string): Promise<number> {
   return page.locator(selector).first().evaluate((element) => Math.round(element.getBoundingClientRect().top));
@@ -146,6 +165,49 @@ test.describe("reader", () => {
       .toBeLessThanOrEqual(POSITION_TOLERANCE);
   });
 
+  test("jumps to anchors written in raw HTML", async ({ page }) => {
+    const filler = "<p>Text</p>".repeat(40);
+    await open(page, {
+      doc: "anchors.md",
+      html: [
+        '<p><a href="#details">Details</a> <a href="#in-paragraph">Paragraph</a> <a href="#in-block">Block</a> <a href="#in-heading">Heading</a></p>',
+        filler,
+        '<div id="authored:details">Details</div>',
+        filler,
+        '<p dir="auto"><a name="authored:in-paragraph"></a></p><h2 id="first">First</h2>',
+        filler,
+        '<a name="authored:in-block">\n</a>\n<h2 id="second">Second</h2>',
+        filler,
+        '<h2 id="third"><a name="authored:in-heading"></a>Third</h2>',
+        filler,
+      ].join(""),
+    });
+
+    for (const [link, target] of [
+      ["Details", '[id="authored:details"]'],
+      ["Paragraph", "#first"],
+      ["Block", "#second"],
+      ["Heading", "#third"],
+    ]) {
+      await page.getByRole("link", { name: link }).click();
+      await expect.poll(async () => Math.abs(await topOf(page, target))).toBeLessThan(2);
+      await page.keyboard.press("Alt+ArrowLeft");
+      await expect(page.getByRole("link", { name: link })).toBeInViewport();
+    }
+  });
+
+  test("treats a heading named App like any other", async ({ page }) => {
+    await open(page, {
+      doc: "app.md",
+      html: `<p><a href="#app">Jump</a></p>${"<p>Text</p>".repeat(40)}<h2 id="app">App</h2>${"<p>Text</p>".repeat(40)}`,
+    });
+    expect(await article(page).locator("h2").evaluate((heading) => heading.getBoundingClientRect().height)).toBeLessThan(100);
+
+    await page.getByRole("link", { name: "Jump" }).click();
+
+    await expect.poll(() => isScrolledTo(page, "h2")).toBe(true);
+  });
+
   test("shows a quiet message for a missing linked document", async ({ page }) => {
     await open(page, { doc: "linked-doc.md" });
     await page.locator(".document__content").evaluate((content) => {
@@ -195,6 +257,22 @@ test.describe("reader", () => {
     await page.keyboard.press("Control+l");
     await expect.poll(() => layout(page)).toBe("page");
     await expectElementNear(page, "#display-mathematics", start);
+  });
+
+  test("keeps the reading position when the reading line is between paragraphs", async ({ page }) => {
+    const long = `<p>${"Some words that wrap differently. ".repeat(30)}</p>`;
+    await page.setViewportSize({ width: 1600, height: 700 });
+    await open(page, {
+      doc: "gap.md",
+      html: `${long.repeat(12)}<h2 id="here">Here</h2><p>Text</p>${"<p>Short</p>".repeat(60)}`,
+    });
+    // The line is 30% down the window; put it in the margin above the heading.
+    const start = await scrollElementTo(page, "#here", 700 * 0.3 + 12);
+
+    await page.keyboard.press("Control+l");
+
+    await expect.poll(() => layout(page)).toBe("full-width");
+    await expect.poll(async () => Math.abs((await topOf(page, "#here")) - start)).toBeLessThan(40);
   });
 
   test("Control and the mouse wheel zoom in steps", async ({ page }) => {
@@ -291,6 +369,127 @@ test.describe("rendering", () => {
     await expect(article(page).locator(".katex")).not.toHaveCount(0);
     await expect(article(page)).toContainText("\\hushmarkUnsupported");
     await expect(article(page)).toContainText("$x + y");
+  });
+
+  test("applies the app's Content Security Policy", async ({ page }) => {
+    await open(page);
+
+    const blocked = await page.evaluate(async () => {
+      const directives: string[] = [];
+      document.addEventListener("securitypolicyviolation", (event) => {
+        directives.push(event.effectiveDirective.replace(/-(elem|attr)$/, ""));
+      });
+      for (const [name, text] of [
+        ["script", "window.__inlineScriptRan = true"],
+        ["style", "body { color: red }"],
+      ]) {
+        const element = document.createElement(name);
+        element.textContent = text;
+        document.head.append(element);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return directives;
+    });
+
+    expect(blocked).toEqual(["script-src", "style-src"]);
+  });
+
+  test("loads every mathematics font that formulas use", async ({ page }) => {
+    await open(page, { doc: "math-visual-inspection.md" });
+
+    // Vite would inline the smallest font as a data: URL, which the policy blocks.
+    const loaded = await page.evaluate(async () => {
+      const faces = [...document.fonts].filter((face) => face.family.includes("KaTeX"));
+      const results = await Promise.allSettled(faces.map((face) => face.load()));
+      return faces.map((face, index) => `${face.family} ${results[index].status}`);
+    });
+
+    expect(loaded.length).toBeGreaterThan(10);
+    expect(loaded.filter((face) => !face.endsWith("fulfilled"))).toEqual([]);
+  });
+
+  test("lays out diagrams with their own styles", async ({ page }) => {
+    await open(page, { doc: "mermaid-visual-inspection.md" });
+
+    // Each flowchart edge must reach the node it points to. Diagrams measured
+    // without their styles leave a gap between the arrow and the node.
+    const gap = await article(page)
+      .locator(".mermaid-diagram img")
+      .first()
+      .evaluate((image: HTMLImageElement) => {
+        const markup = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
+        const host = document.createElement("div");
+        host.innerHTML = markup;
+        document.body.append(host);
+        const node = [...host.querySelectorAll<SVGGElement>(".node")].find((candidate) =>
+          candidate.textContent?.includes("Publish"),
+        )!;
+        const edge = [...host.querySelectorAll<SVGPathElement>(".edgePaths path")].at(-1)!;
+        const end = edge.getPointAtLength(edge.getTotalLength()).matrixTransform(edge.getScreenCTM()!);
+        const left = node.querySelector("rect")!.getBoundingClientRect().left;
+        host.remove();
+        return left - end.x;
+      });
+
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(8);
+  });
+
+  test("sizes nodes for author font sizes", async ({ page }) => {
+    await open(page, {
+      doc: "sizes.md",
+      html: mermaidBlock("flowchart LR\n  A[Big label] --> B\n  style A font-size:32px"),
+    });
+
+    const { node, label } = await article(page)
+      .locator(".mermaid-diagram img")
+      .evaluate((image: HTMLImageElement) => {
+        const svg = new DOMParser().parseFromString(
+          decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1)),
+          "image/svg+xml",
+        );
+        // Measured on a canvas, which the page's policy does not affect.
+        const canvas = document.createElement("canvas").getContext("2d")!;
+        canvas.font = `32px ${getComputedStyle(document.documentElement).getPropertyValue("--font-ui")}`;
+        return {
+          node: Number(svg.querySelector(".node rect")!.getAttribute("width")),
+          label: canvas.measureText("Big label").width,
+        };
+      });
+
+    expect(label).toBeGreaterThan(100);
+    expect(node).toBeGreaterThan(label);
+  });
+
+  test("applies only a diagram's own rules to the page", async ({ page }) => {
+    await page.addInitScript(() => {
+      const adopted: string[] = [];
+      (window as unknown as { __adoptedRules: string[] }).__adoptedRules = adopted;
+      const property = Object.getOwnPropertyDescriptor(Document.prototype, "adoptedStyleSheets")!;
+      Object.defineProperty(document, "adoptedStyleSheets", {
+        get: () => property.get!.call(document),
+        set: (sheets: CSSStyleSheet[]) => {
+          adopted.push(
+            ...sheets.flatMap((sheet) =>
+              [...sheet.cssRules].map((rule) =>
+                rule instanceof CSSStyleRule ? rule.selectorText : rule.cssText,
+              ),
+            ),
+          );
+          property.set!.call(document, sheets);
+        },
+      });
+    });
+    await open(page, { doc: "one.md", html: mermaidBlock("flowchart LR\n  A --> B") });
+
+    const rules = await page.evaluate(
+      () => (window as unknown as { __adoptedRules: string[] }).__adoptedRules,
+    );
+
+    // Mermaid's stylesheet also holds global @keyframes, which must not pass.
+    expect(rules.length).toBeGreaterThan(10);
+    expect(rules.filter((rule) => !/^#hushmark-mermaid-\d+\b[^{}]*$/.test(rule))).toEqual([]);
+    expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
   });
 
   test("draws Mermaid diagrams as images and keeps invalid diagrams as code", async ({ page }) => {
@@ -404,6 +603,106 @@ test.describe("rendering", () => {
     for (const image of await localImages.all()) {
       expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     }
+  });
+});
+
+test.describe("remote images", () => {
+  const IMAGE_URL = "https://images.example/late.svg";
+  const TALL_IMAGE = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="900"/>';
+  const html = [
+    '<p><a href="#target">Jump</a></p>',
+    "<p>Text</p>".repeat(20),
+    `<p><img src="${IMAGE_URL}" alt="Late image"></p>`,
+    '<h2 id="target">Target</h2>',
+    "<p>Text</p>".repeat(80),
+  ].join("");
+
+  /** Holds every request for the image until the returned function is called. */
+  async function stallImage(page: Page): Promise<() => void> {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(IMAGE_URL, async (route) => {
+      await answered;
+      await route.fulfill({ contentType: "image/svg+xml", body: TALL_IMAGE });
+    });
+    return () => answer();
+  }
+
+  const imageHeight = (page: Page) =>
+    page.getByAltText("Late image").evaluate((image) => image.getBoundingClientRect().height);
+
+  test("do not hold back the document when the server never answers", async ({ page }) => {
+    await stallImage(page);
+    await open(page, { doc: "remote.md", html });
+
+    await expect(article(page).locator("h2")).toHaveText("Target");
+  });
+
+  test("keep a requested position when they arrive late", async ({ page }) => {
+    const answer = await stallImage(page);
+    await open(page, { doc: "remote.md", html });
+    await page.getByRole("link", { name: "Jump" }).click();
+    await expect.poll(() => isScrolledTo(page, "#target")).toBe(true);
+
+    answer();
+
+    await expect.poll(() => imageHeight(page)).toBe(900);
+    await expect.poll(() => isScrolledTo(page, "#target")).toBe(true);
+  });
+
+  // The image sits inside the viewport, above the reading line. Browsers' own
+  // scroll anchoring keeps the image still there and lets the text move.
+  const PASSAGE_TOP = 140;
+
+  async function returnToPassageBelowImage(page: Page): Promise<void> {
+    await open(page, { doc: "remote.md", html });
+    await scrollElementTo(page, "#target", PASSAGE_TOP);
+    await page.keyboard.press("Control+h");
+    await expect(home(page)).toBeVisible();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(article(page)).toBeVisible();
+    await expectElementNear(page, "#target", PASSAGE_TOP);
+  }
+
+  test("keep the reading position after Back", async ({ page }) => {
+    const answer = await stallImage(page);
+    await returnToPassageBelowImage(page);
+
+    answer();
+
+    await expect.poll(() => imageHeight(page)).toBe(900);
+    await expectElementNear(page, "#target", PASSAGE_TOP);
+  });
+
+  test("keep the reading position after a zoom", async ({ page }) => {
+    const answer = await stallImage(page);
+    await returnToPassageBelowImage(page);
+    await page.keyboard.press("Control+=");
+    await expect.poll(() => zoomFactor(page)).toBe("1.1");
+    const top = await topOf(page, "#target");
+
+    answer();
+
+    await expect.poll(() => imageHeight(page)).toBeGreaterThan(900);
+    await expectElementNear(page, "#target", top);
+  });
+
+  test("do not pull the reader back after scrolling away", async ({ page }) => {
+    const answer = await stallImage(page);
+    await open(page, { doc: "remote.md", html });
+    await page.getByRole("link", { name: "Jump" }).click();
+    await expect.poll(() => isScrolledTo(page, "#target")).toBe(true);
+    await page.mouse.move(450, 350);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => topOf(page, "#target")).toBeLessThan(-200);
+
+    answer();
+
+    await expect.poll(() => imageHeight(page)).toBe(900);
+    await page.waitForTimeout(200);
+    expect(Math.abs(await topOf(page, "#target"))).toBeGreaterThan(100);
   });
 });
 

@@ -4,6 +4,15 @@
 
 - Respect `align` on raw HTML paragraphs, headings, and `<div>` wrappers, so centered README headers appear centered.
 - Stop centering images automatically. An image now stays in line with its text, and a standalone image follows its paragraph's alignment.
+- Draw Mermaid diagrams with correct spacing, so arrows reach their nodes and author font sizes fit.
+- Show large delimiters in formulas, such as `\biggl\{`, at their proper size.
+- Keep headings and text between two leading `---` rules visible as Markdown instead of treating them as front matter.
+- Show a document even when a remote image is slow or never loads.
+- Read the first heading and front matter of files that start with a UTF-8 byte order mark.
+- Show headings named "App" at their normal height, and let links reach them.
+- Follow links to anchors written in raw HTML, such as "back to top" links in READMEs.
+- Show local images whose links end in a query such as `?raw=true`.
+- Keep the reading position when changing layout while the reading line falls between two paragraphs.
 - Update dependencies.
 
 ## 0.4.0

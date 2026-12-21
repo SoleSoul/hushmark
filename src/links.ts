@@ -67,13 +67,50 @@ export function fragmentIdCandidates(fragment: string): string[] {
   return candidates.filter((candidate) => candidate.length > 0);
 }
 
+// The renderer adds this to authored `id` and `name` attributes, which keeps
+// them apart from generated heading ids.
+const AUTHORED_ANCHOR_PREFIX = "authored:";
+
+// Finds a heading, or else an anchor written in the document's raw HTML.
 export function findFragmentTarget(fragment: string): HTMLElement | null {
   for (const id of fragmentIdCandidates(fragment)) {
-    const target = document.getElementById(id);
+    const authoredId = `${AUTHORED_ANCHOR_PREFIX}${id}`;
+    // Generated heading ids never contain a colon; authored ones always do.
+    const heading = id.includes(":") ? null : document.getElementById(id);
+    const target =
+      heading ??
+      document.getElementById(authoredId) ??
+      document.getElementsByName(authoredId)[0];
     if (target) {
       return target;
     }
   }
 
   return null;
+}
+
+// Scrolls to a fragment's target. An empty anchor such as `<a name="top"></a>`
+// may have no box to scroll to, so the heading, paragraph, or list item around it
+// or else the next visible element stands in for it.
+export function scrollToFragment(root: HTMLElement, fragment: string): void {
+  const target = findFragmentTarget(fragment);
+  if (!target) {
+    return;
+  }
+
+  const isVisible = (element: Element): boolean =>
+    element.getBoundingClientRect().height > 0;
+  const block = target.closest("h1, h2, h3, h4, h5, h6, p, li, dt, dd, td, th");
+  if (!isVisible(target) && block && isVisible(block)) {
+    block.scrollIntoView();
+    return;
+  }
+
+  const following = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  following.currentNode = target;
+  let element: Element | null = target;
+  while (element && !isVisible(element)) {
+    element = following.nextNode() as Element | null;
+  }
+  (element ?? target).scrollIntoView();
 }

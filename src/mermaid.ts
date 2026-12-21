@@ -146,12 +146,69 @@ function queueRender(
   id: string,
   source: string,
 ): Promise<Awaited<ReturnType<MermaidRenderer["render"]>>> {
-  const render = renderQueue.then(() => renderer.render(id, source));
+  const render = renderQueue.then(() => renderStyled(renderer, id, source));
   renderQueue = render.then(
     () => undefined,
     () => undefined,
   );
   return render;
+}
+
+// Mermaid measures a diagram inside the page with a <style> element that the
+// Content Security Policy blocks, so a first render has the wrong sizes. It does
+// return the diagram's stylesheet. Applying that through the CSSOM, which the
+// policy allows, lets a second render measure correctly without permitting
+// injected <style> elements. If that fails, the first render is still usable.
+async function renderStyled(
+  renderer: MermaidRenderer,
+  id: string,
+  source: string,
+): Promise<Awaited<ReturnType<MermaidRenderer["render"]>>> {
+  const unstyled = await renderer.render(id, source);
+  let stylesheet: CSSStyleSheet | null = null;
+
+  try {
+    stylesheet = diagramStylesheet(unstyled.svg, id);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, stylesheet];
+    return await renderer.render(id, source);
+  } catch {
+    // Older WebKit cannot construct stylesheets.
+    return unstyled;
+  } finally {
+    if (stylesheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (adopted) => adopted !== stylesheet,
+      );
+    }
+  }
+}
+
+// The stylesheet can contain author configuration and applies to the live page,
+// so only plain rules that select inside the diagram are kept.
+function diagramStylesheet(svgMarkup: string, id: string): CSSStyleSheet {
+  const source = new CSSStyleSheet();
+  source.replaceSync(
+    new DOMParser()
+      .parseFromString(svgMarkup, "image/svg+xml")
+      .querySelector("style")?.textContent ?? "",
+  );
+
+  const isScoped = (selector: string): boolean =>
+    selector.trim() === `#${id}` ||
+    [" ", ".", ":", "[", ">"].some((next) =>
+      selector.trim().startsWith(`#${id}${next}`),
+    );
+  const scoped = new CSSStyleSheet();
+  for (const rule of source.cssRules) {
+    if (
+      rule instanceof CSSStyleRule &&
+      !rule.cssRules?.length &&
+      rule.selectorText.split(",").every(isScoped)
+    ) {
+      scoped.insertRule(rule.cssText, scoped.cssRules.length);
+    }
+  }
+  return scoped;
 }
 
 async function diagramFigure(svgMarkup: string): Promise<HTMLElement | null> {

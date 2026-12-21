@@ -172,7 +172,11 @@ export function restoreDocumentReadingPosition(
 function readingAnchors(article: HTMLElement): HTMLElement[] {
   return Array.from(
     article.querySelectorAll<HTMLElement>(READING_ANCHOR_SELECTOR),
-  ).filter((element) => !element.closest(".document-message"));
+  ).filter(
+    (element) =>
+      !element.matches(".document__content") &&
+      !element.closest(".document-message"),
+  );
 }
 
 function anchorAtReferencePoint(

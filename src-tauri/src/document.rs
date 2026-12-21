@@ -144,6 +144,8 @@ fn render_document_to_safe_html(source: &str) -> String {
 }
 
 fn render_document_with_document_path(source: &str, document_path: Option<&Path>) -> String {
+    // Some editors start UTF-8 files with a byte order mark, which is not text.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let parts = parse_document_parts(source);
     debug_assert_eq!(parts.markdown, &source[parts.markdown_start..]);
 
@@ -187,7 +189,7 @@ fn sanitize_rendered_html(
     let code_classes = placeholders.allowed_attribute_values(&[Slot::CodeLanguage]);
     let span_classes =
         placeholders.allowed_attribute_values(&[Slot::MathClass, Slot::TaskListMarker]);
-    let heading_ids = placeholders.allowed_attribute_values(&[Slot::HeadingId]);
+    let token_prefix = placeholders.token_prefix().to_string();
     let image_base_dir = document_path.and_then(canonical_document_dir);
     let mut builder = Builder::default();
 
@@ -196,17 +198,14 @@ fn sanitize_rendered_html(
     builder.add_allowed_classes("code", &code_classes);
     builder.add_allowed_classes("span", &span_classes);
 
-    for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
-        builder.add_tag_attribute_values(tag, "id", &heading_ids);
-    }
-
     builder.add_tag_attributes("p", ["align"]);
     builder.add_tag_attributes("div", ["align"]);
     for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
         builder.add_tag_attributes(tag, ["align"]);
     }
 
-    builder.add_generic_attributes(["dir"]);
+    builder.add_generic_attributes(["dir", "id"]);
+    builder.add_tag_attributes("a", ["name"]);
 
     // Runs after the sanitizer's URL checks, so Markdown and raw HTML images
     // both reach it only with a source that is already safe to keep.
@@ -214,6 +213,13 @@ fn sanitize_rendered_html(
         move |element, attribute, value| match (element, attribute) {
             ("img", "src") => Some(image_source(image_base_dir.as_deref(), value)),
             (_, "dir") => text_direction_attribute(value),
+            // A heading's own token. Malformed raw HTML before a heading can pull
+            // the token onto another element, where it is dropped.
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", "id") if value.starts_with(&token_prefix) => {
+                Some(value.into())
+            }
+            (_, "id") | ("a", "name") if value.contains(&token_prefix) => None,
+            (_, "id") | ("a", "name") => authored_anchor(value),
             ("p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6", "align") => {
                 text_alignment_attribute(value)
             }
@@ -524,6 +530,16 @@ fn tag_attribute<'t>(tag: &'t str, wanted: &str) -> Option<&'t str> {
 fn text_direction_attribute(value: &str) -> Option<Cow<'_, str>> {
     let direction = value.trim().to_ascii_lowercase();
     matches!(direction.as_str(), "ltr" | "rtl" | "auto").then(|| Cow::Owned(direction))
+}
+
+/// Marks authored link targets. Generated heading ids never contain a colon, so
+/// an authored `id` or `name` cannot replace a heading. `findFragmentTarget` in `src/links.ts`
+/// looks targets up by the same prefix.
+const AUTHORED_ANCHOR_PREFIX: &str = "authored:";
+
+fn authored_anchor(value: &str) -> Option<Cow<'_, str>> {
+    let is_valid = !value.is_empty() && !value.contains(char::is_whitespace);
+    is_valid.then(|| Cow::Owned(format!("{AUTHORED_ANCHOR_PREFIX}{value}")))
 }
 
 /// Keeps a block's `align` attribute only when it names a supported text
@@ -853,33 +869,30 @@ fn local_image_data_uri(base_dir: Option<&Path>, src: &str) -> ImageResolution {
         return ImageResolution::NotLocal;
     };
 
-    let Ok(decoded_src) = percent_decode_str(src).decode_utf8() else {
-        return ImageResolution::RejectedLocal;
-    };
+    // Sites such as GitHub accept `image.png?raw=true`. A file whose name really
+    // contains `?` or `#` still wins when it exists.
+    let without_suffix = src.split(['?', '#']).next().unwrap_or(src);
+    read_local_image(base_dir, src)
+        .or_else(|| read_local_image(base_dir, without_suffix))
+        .map_or(ImageResolution::RejectedLocal, ImageResolution::Resolved)
+}
 
+/// Returns a supported image inside `base_dir` as a `data:` URL.
+fn read_local_image(base_dir: &Path, src: &str) -> Option<String> {
+    let decoded_src = percent_decode_str(src).decode_utf8().ok()?;
     let relative_path = Path::new(decoded_src.as_ref());
     if !is_safe_relative_image_path(relative_path) {
-        return ImageResolution::RejectedLocal;
+        return None;
     }
 
-    let Some(mime_type) = image_mime_type(relative_path) else {
-        return ImageResolution::RejectedLocal;
-    };
-
-    let candidate = base_dir.join(relative_path);
-    let Ok(candidate) = fs::canonicalize(candidate) else {
-        return ImageResolution::RejectedLocal;
-    };
-
-    if !candidate.starts_with(base_dir) || !candidate.is_file() {
-        return ImageResolution::RejectedLocal;
+    let mime_type = image_mime_type(relative_path)?;
+    let path = fs::canonicalize(base_dir.join(relative_path)).ok()?;
+    if !path.starts_with(base_dir) || !path.is_file() {
+        return None;
     }
 
-    let Ok(bytes) = fs::read(candidate) else {
-        return ImageResolution::RejectedLocal;
-    };
-
-    ImageResolution::Resolved(format!(
+    let bytes = fs::read(path).ok()?;
+    Some(format!(
         "data:{mime_type};base64,{}",
         BASE64_STANDARD.encode(bytes)
     ))
@@ -1496,7 +1509,7 @@ mod tests {
     }
 
     #[test]
-    fn raw_html_heading_ids_and_attributes_are_still_stripped() {
+    fn raw_html_headings_cannot_take_generated_ids_or_unsafe_attributes() {
         let html = render_markdown_to_safe_html(
             r#"<h2 id="my-section" class="evil" onclick="alert(1)">Raw</h2>
 
@@ -1504,7 +1517,7 @@ mod tests {
         );
 
         assert_eq!(html.matches("id=\"my-section\"").count(), 1);
-        assert!(html.contains("<h2>Raw</h2>"));
+        assert!(html.contains("<h2 id=\"authored:my-section\">Raw</h2>"));
         assert!(html.contains("<h2 id=\"my-section\" dir=\"auto\">My Section</h2>"));
         assert!(!html.contains("onclick"));
         assert!(!html.contains("class=\"evil\""));
@@ -2244,6 +2257,72 @@ mod tests {
 
             assert!(linked.document.html.is_none(), "{href}");
             assert!(linked.document.error.is_some(), "{href}");
+        }
+    }
+
+    #[test]
+    fn loads_local_images_with_a_query_or_fragment() {
+        let fixture = TestFixture::new("image-suffix");
+        let folder = fixture.path.join("docs");
+        fs::create_dir(&folder).expect("create document folder");
+        let document_path = folder.join("doc.md");
+        fs::write(&document_path, "").expect("write document");
+        fs::write(folder.join("a.png"), b"plain").expect("write image");
+        fs::write(folder.join("a.png#b.png"), b"hash").expect("write image");
+        fs::write(folder.join("notes.txt"), b"text").expect("write text");
+        fs::write(fixture.path.join("outside.png"), b"outside").expect("write image");
+
+        let render = |src: &str| {
+            super::render_markdown_body_to_safe_html(&format!("![x]({src})"), Some(&document_path))
+        };
+        let plain = "src=\"data:image/png;base64,cGxhaW4=\"";
+
+        assert!(render("a.png?raw=true").contains(plain));
+        assert!(render("a.png#gh-dark-mode-only").contains(plain));
+        assert!(render("a.png#b.png").contains("src=\"data:image/png;base64,aGFzaA==\""));
+        for rejected in [
+            "notes.txt?x=.png",
+            "../outside.png?raw=true",
+            "missing.png?raw=true",
+            "?a.png",
+        ] {
+            assert!(render(rejected).contains("src=\"\""), "{rejected}");
+        }
+    }
+
+    #[test]
+    fn keeps_authored_anchors_apart_from_heading_ids() {
+        let html = render_markdown_to_safe_html(
+            "<a name=\"readme-top\"></a>\n<a id=\"intro\" name=\"\"></a>\n\n# Intro\n\n\
+             <div id=\"details\" name=\"x\">Text</div>\n\n<p id=\"two words\">Text</p>",
+        );
+
+        assert!(html.contains("<a name=\"authored:readme-top\""), "{html}");
+        assert!(html.contains("<a id=\"authored:intro\" rel="), "{html}");
+        assert!(html.contains("<h1 id=\"intro\" dir=\"auto\">Intro</h1>"));
+        assert!(html.contains("<div id=\"authored:details\">Text</div>"));
+        assert!(html.contains("<p>Text</p>"));
+        assert!(render_markdown_to_safe_html("# authored:intro").contains("id=\"authored-intro\""));
+    }
+
+    #[test]
+    fn malformed_raw_html_cannot_take_a_heading_id() {
+        for tag in ["div", "p", "table"] {
+            let html = render_markdown_to_safe_html(&format!("<{tag}\n\n# Intro\n\n## Next"));
+
+            assert!(!html.contains("id=\"intro\""), "{html}");
+            assert!(!html.contains("hushmark-token"), "{html}");
+            assert!(html.contains("<h2 id=\"next\""), "{html}");
+        }
+    }
+
+    #[test]
+    fn ignores_a_leading_byte_order_mark() {
+        for source in ["# Title\n\nText", "---\ntitle: Guide\n---\n# Title"] {
+            assert_eq!(
+                render_document_to_safe_html(&format!("\u{feff}{source}")),
+                render_document_to_safe_html(source),
+            );
         }
     }
 

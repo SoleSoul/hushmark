@@ -2,6 +2,8 @@
 
 Hushmark targets CommonMark-style Markdown with selected extensions. It uses `pulldown-cmark` in Rust to parse and render Markdown, then sanitizes the generated HTML with `ammonia` before the content reaches the WebView.
 
+Files are read as UTF-8, with or without a leading byte order mark.
+
 This is a support baseline, not a claim of full GitHub-Flavored Markdown, MultiMarkdown, or editor-grade Markdown compatibility.
 
 ## Current parser configuration
@@ -53,7 +55,9 @@ The reader is expected to handle ordinary CommonMark-style documents with:
 - Raw HTML is parsed by `pulldown-cmark`, but Hushmark sanitizes the resulting HTML with `ammonia`. Safe tags and attributes may remain; unsafe elements, event handlers, arbitrary style attributes, and dangerous URL schemes should not.
 - Relative Markdown document links must stay inside the navigation root, which is the folder of the first opened Markdown file. Absolute local paths, `file://` links, links outside that root, and links to non-Markdown files are not opened.
 - Relative local image paths are resolved for Markdown image syntax and sanitized raw HTML `<img src="...">` tags. Raw HTML image support is limited to rewriting safe relative local image `src` values; it does not provide broader raw HTML or local-file access.
+- A query or fragment after a local image path, as in `image.png?raw=true`, is ignored unless a file with that exact name exists.
 - Local image paths must stay inside the opened document's folder. Parent-directory traversal such as `../`, `file://` URLs, absolute local paths, and unsupported local file extensions are not resolved.
+- Remote `http:` and `https:` images are requested when the document opens. The document waits at most half a second for them and is then shown without the ones still loading. A position reached through a link, Back, or Forward is kept while late images arrive, until the reader scrolls.
 - Local image files are embedded into the rendered document as `data:` image URLs after sanitization. This keeps Hushmark from exposing a broader local-file protocol to the WebView.
 
 ## Table layout
@@ -92,7 +96,9 @@ KaTeX accepts a practical TeX mathematics subset, not complete LaTeX documents o
 
 Hushmark recognizes fenced code blocks whose first info-string word is `mermaid`, case-insensitively. The Rust Markdown renderer gives only genuine Mermaid fences an unforgeable class that survives sanitization; raw author HTML cannot opt into diagram rendering. Hushmark prepares diagrams before displaying the complete document, so Mermaid source does not flash during loading. Invalid diagrams remain ordinary escaped code blocks.
 
-The frontend loads the locally bundled official Mermaid renderer only when a document contains a recognized fence. It prepares the complete article off-screen, including diagram rendering and image decoding, then displays it once before restoring the reading position. The generated SVG is displayed through a `data:` image rather than inserted as live SVG document content. This retains vector scaling and printing while preventing diagram scripts, links, handlers, and embedded elements from becoming interactive Hushmark DOM.
+The frontend loads the locally bundled official Mermaid renderer only when a document contains a recognized fence. It prepares the complete article off-screen, including diagram rendering and embedded image decoding, then displays it once before restoring the reading position. The generated SVG is displayed through a `data:` image rather than inserted as live SVG document content. This retains vector scaling and printing while preventing diagram scripts, links, handlers, and embedded elements from becoming interactive Hushmark DOM.
+
+Mermaid measures text inside the page, where the Content Security Policy blocks the `<style>` element it injects. Hushmark therefore renders each diagram twice: the first pass yields the diagram's stylesheet, which is applied through the CSSOM while the second pass measures and draws. Only rules that select inside the diagram are applied, because the stylesheet can contain author configuration. The policy allows inline style attributes, which Mermaid also needs and the sanitizer strips from authored HTML, but not inline `<style>` elements. Older WebKit versions fall back to less exact spacing: those without constructable stylesheets (before Safari 16.4) keep the first pass, and those without `style-src-attr` (before Safari 15.4) also ignore author font sizes when sizing nodes.
 
 Mermaid runs in strict security mode with HTML labels and click behavior unavailable. Renderer security settings, CSS injection settings, global font settings, input length, and edge limits cannot be overridden by diagram directives or Mermaid front matter. Hushmark supplies reader-aligned typography by default, while Mermaid's diagram-specific typography remains ordinary author configuration alongside layout, curves, look, and safe theme variables. A diagram is limited to 50,000 source characters and 500 edges. Hushmark does not fetch Mermaid or diagram resources from a CDN.
 
@@ -106,7 +112,7 @@ Hushmark recognizes YAML front matter only when the first line is exactly `---` 
 
 Single values such as text, numbers, booleans, and `null` are displayed directly. Author-intended line breaks and repeated spaces within text values are preserved while long lines continue to wrap. Lists use a plain inline representation, while nested mappings retain their key/value hierarchy with restrained inline styling. Values are not interpreted as Markdown or HTML. Metadata output is escaped and passes through the same HTML sanitizer as the rendered document.
 
-If the YAML is malformed or the closing delimiter is missing, Hushmark treats the entire file as ordinary Markdown so no source content is hidden. Empty front matter is accepted without showing an empty metadata block. Only `---`-delimited YAML front matter is supported initially; TOML and JSON front matter variants are not recognized.
+If the YAML is malformed, is anything other than key/value pairs, or has no closing delimiter, Hushmark treats the entire file as ordinary Markdown so no source content is hidden. Headings or prose between two leading horizontal rules are therefore Markdown, even though they also parse as YAML comments or strings. Empty front matter is accepted without showing an empty metadata block. Only `---`-delimited YAML front matter is supported initially; TOML and JSON front matter variants are not recognized.
 
 ## Link behavior
 
@@ -120,6 +126,8 @@ If the YAML is malformed or the closing delimiter is missing, Hushmark treats th
 ## Heading anchors
 
 Hushmark generates safe heading IDs for Markdown headings so links like `[Jump](#my-section)` can move within the current document.
+
+Anchors written in raw HTML, such as `<a name="readme-top"></a>` or `<div id="details">`, are link targets too. The renderer prefixes them with `authored:`. Generated heading IDs never contain a colon, so a heading always wins over an authored anchor of the same name. Anchors that are empty or contain spaces are removed. A link to an anchor with no visible content scrolls to the block around it, or else to the next visible element.
 
 Slug behavior:
 

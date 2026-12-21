@@ -86,11 +86,11 @@ fn parse_yaml_front_matter(source: &str) -> Option<(FrontMatter, usize)> {
     for line in lines {
         if line_content(line) == "---" {
             let markdown_start = line_start + line.len();
-            let value = serde_yaml_ng::from_str::<Value>(&source[yaml_start..line_start]).ok()?;
+            let yaml = &source[yaml_start..line_start];
 
             return Some((
                 FrontMatter {
-                    fields: yaml_fields(value),
+                    fields: yaml_fields(yaml)?,
                 },
                 markdown_start,
             ));
@@ -107,14 +107,22 @@ fn line_content(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-fn yaml_fields(value: Value) -> Vec<(String, Value)> {
-    match value {
-        Value::Mapping(mapping) => mapping
-            .into_iter()
-            .map(|(key, value)| (plain_yaml_value(&key), value))
-            .collect(),
-        Value::Null => Vec::new(),
-        value => vec![("Value".to_string(), value)],
+/// Returns the metadata fields, or `None` when the text is not a YAML mapping.
+/// Text between two horizontal rules is often valid YAML too: headings alone are
+/// comments and prose is a string. Those stay visible as ordinary Markdown.
+fn yaml_fields(yaml: &str) -> Option<Vec<(String, Value)>> {
+    if yaml.trim().is_empty() {
+        return Some(Vec::new());
+    }
+
+    match serde_yaml_ng::from_str::<Value>(yaml).ok()? {
+        Value::Mapping(mapping) => Some(
+            mapping
+                .into_iter()
+                .map(|(key, value)| (plain_yaml_value(&key), value))
+                .collect(),
+        ),
+        _ => None,
     }
 }
 
@@ -225,6 +233,35 @@ mod tests {
     }
 
     #[test]
+    fn text_between_leading_rules_stays_markdown_unless_it_is_a_mapping() {
+        for text in [
+            "# Release notes\n## Important heading",
+            "An **intro** paragraph.\n\n[A link](https://example.com)",
+            "- first\n- second",
+            "42",
+            "null",
+        ] {
+            let source = format!("---\n{text}\n---\n\nBody");
+            let parts = parse_document_parts(&source);
+
+            assert!(parts.front_matter.is_none(), "{text}");
+            assert_eq!(parts.markdown, source, "{text}");
+        }
+    }
+
+    #[test]
+    fn comments_beside_fields_are_still_front_matter() {
+        let source = "---\n# Metadata\ntitle: Guide\n---\nBody";
+        let parts = parse_document_parts(source);
+
+        assert_eq!(parts.markdown, "Body");
+        assert!(
+            render_front_matter_to_safe_html(parts.front_matter.as_ref())
+                .contains("<dt>title</dt><dd dir=\"auto\">Guide</dd>")
+        );
+    }
+
+    #[test]
     fn ordinary_horizontal_rules_are_not_front_matter() {
         let source = "Before\n\n---\n\nAfter";
         let parts = parse_document_parts(source);
@@ -244,11 +281,12 @@ mod tests {
 
     #[test]
     fn empty_front_matter_returns_no_visible_metadata() {
-        let source = "---\n---\n# Body";
-        let parts = parse_document_parts(source);
+        for source in ["---\n---\n# Body", "---\n\n  \n---\n# Body"] {
+            let parts = parse_document_parts(source);
 
-        assert_eq!(parts.markdown, "# Body");
-        assert!(render_front_matter_to_safe_html(parts.front_matter.as_ref()).is_empty());
+            assert_eq!(parts.markdown, "# Body");
+            assert!(render_front_matter_to_safe_html(parts.front_matter.as_ref()).is_empty());
+        }
     }
 
     #[test]

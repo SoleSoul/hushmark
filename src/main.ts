@@ -15,6 +15,7 @@ import {
 import type { DocumentViewPreferences } from "./documentView";
 import {
   prepareDocumentArticle,
+  restoreAndHoldPosition,
   restoreRequestedDocumentPosition,
   restoreScrollAfterRender,
 } from "./documentPresentation";
@@ -46,10 +47,10 @@ import { documentWindowTitle, ERROR_WINDOW_TITLE } from "./windowTitle";
 
 type AppMode = "reader" | "setup";
 
-const appElement = document.querySelector<HTMLElement>("#app");
+const appElement = document.querySelector<HTMLElement>("main.app");
 
 if (!appElement) {
-  throw new Error("Missing #app root element.");
+  throw new Error("Missing app root element.");
 }
 
 const app = appElement;
@@ -559,7 +560,9 @@ function updateDocumentView(nextPreferences: DocumentViewPreferences): void {
   applyDocumentViewPreferences(document.documentElement, documentViewPreferences);
 
   if (article && readingPosition) {
-    restoreDocumentReadingPosition(article, readingPosition);
+    restoreAndHoldPosition(article, () =>
+      restoreDocumentReadingPosition(article, readingPosition),
+    );
   }
 
   syncPlatformShellState();

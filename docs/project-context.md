@@ -86,7 +86,7 @@ See `docs/reader-design.md` for the focused design note.
 ## Known Limitations
 
 - Frontend unit tests (Vitest, `npm test`) cover pure logic such as navigation history, link classification, shortcuts, and view preferences.
-- Browser tests (Playwright, `npm run test:e2e`, in `e2e/`) run the real frontend against a fake Tauri backend that serves example documents exported by the Rust renderer. They cover navigation, reading-position restoration, zoom and layout, links, the file picker, drag and drop, printing, mathematics, Mermaid, images, and the macOS frontend shell (shortcuts, menu commands, Finder open events, menu state). CI runs them in Edge on Windows, WebKit on macOS, and Chromium and WebKit on Linux. They do not exercise the Rust shell, native dialogs, menus, window chrome, or OS integration, which still need manual smoke tests when touched; see `docs/release-checklist.md`.
+- Browser tests (Playwright, `npm run test:e2e`, in `e2e/`) run the built frontend, under the Content Security Policy from `src-tauri/tauri.conf.json`, against a fake Tauri backend that serves example documents exported by the Rust renderer. They cover navigation, reading-position restoration, zoom and layout, links, the file picker, drag and drop, printing, mathematics, Mermaid, images, and the macOS frontend shell (shortcuts, menu commands, Finder open events, menu state). CI runs them in Edge on Windows, WebKit on macOS, and Chromium and WebKit on Linux. They do not exercise the Rust shell, native dialogs, menus, window chrome, or OS integration, which still need manual smoke tests when touched; see `docs/release-checklist.md`.
 - CI also launches the real debug app on each platform with `HUSHMARK_LAUNCH_CHECK=1` and the Mermaid and mathematics examples. With that variable set, the frontend (`src/launchCheck.ts`) reports what rendered and the app exits with the result, catching startup, WebView, and bundled-asset failures. The variable has no effect when unset.
 - Markdown support is intentionally limited; Hushmark is not full GitHub-Flavored Markdown. See `docs/markdown-support.md`.
 - Windows default-app assignment remains user-controlled. Hushmark registers itself as a candidate for Open With, but the setup page does not try to guide or automate default-app selection.
@@ -109,4 +109,5 @@ See `docs/reader-design.md` for the focused design note.
 - `docs/document-view.md`: Document layout, zoom, reading-position, and launch-default behavior.
 - `docs/table-layout-optimization.md`: Research note on possible minimum-height table sizing beyond the current browser algorithm.
 - `docs/roadmap.md`: Active ideas and possible future work.
+- `docs/quality-review-2026-12.md`: Defects found in the December 2026 review, with their causes and fixes.
 - `docs/release-checklist.md`: Repeatable GitHub release and prerelease-build process.

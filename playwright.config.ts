@@ -2,8 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = 1430;
 
-// Browser tests run the real frontend against a fake Tauri backend
-// (e2e/harness.html). Edge and Chromium stand in for Windows WebView2, and
+// Browser tests run the built frontend, under the app's Content Security
+// Policy, against a fake Tauri backend (e2e/harness.js). Edge and Chromium stand in for Windows WebView2, and
 // WebKit for macOS WKWebView and Linux WebKitGTK. `npm run test:e2e` runs
 // Chromium locally; CI runs each engine on its own operating system.
 export default defineConfig({
@@ -24,8 +24,9 @@ export default defineConfig({
     { name: "edge", use: { ...devices["Desktop Edge"], channel: "msedge", viewport: { width: 900, height: 700 } } },
   ],
   webServer: {
-    command: `npx vite --host 127.0.0.1 --port ${port} --strictPort`,
-    url: `http://127.0.0.1:${port}/e2e/harness.html`,
-    reuseExistingServer: !process.env.CI,
+    command: `npx vite build && npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}/`,
+    // A server left running would serve an older build.
+    reuseExistingServer: false,
   },
 });

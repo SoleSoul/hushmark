@@ -1,8 +1,12 @@
 import { restoreDocumentReadingPosition } from "./documentView";
-import { findFragmentTarget } from "./links";
+import { scrollToFragment } from "./links";
 import { renderMath } from "./math";
 import { renderMermaid } from "./mermaid";
 import type { DocumentReadingPosition } from "./types";
+
+// How long the reader waits for remote images before showing the document
+// without them, so a server that never answers cannot hold it back.
+const REMOTE_IMAGE_WAIT_MS = 500;
 
 export type DocumentPositionRequest = {
   fragment?: string | null;
@@ -12,7 +16,8 @@ export type DocumentPositionRequest = {
 
 export type PreparedDocument = {
   article: HTMLElement;
-  // Settles once diagrams and images are ready, or null when nothing is pending.
+  // Settles once diagrams and embedded images are ready and remote images have
+  // had a moment to load, or null when nothing is pending.
   ready: Promise<void> | null;
 };
 
@@ -46,12 +51,21 @@ export function restoreRequestedDocumentPosition(
   article: HTMLElement,
   request: DocumentPositionRequest,
 ): void {
-  if (request.readingPosition) {
-    restoreReadingPositionAfterRender(article, request.readingPosition);
-  } else if (request.fragment) {
-    scrollToFragmentAfterRender(article, request.fragment);
-  } else if (request.scrollY !== undefined && request.scrollY !== null) {
-    restoreScrollAfterRender(request.scrollY, article);
+  const { readingPosition, fragment, scrollY } = request;
+  if (readingPosition || fragment) {
+    window.requestAnimationFrame(() => {
+      if (readingPosition) {
+        restoreAndHoldPosition(article, () =>
+          restoreDocumentReadingPosition(article, readingPosition),
+        );
+      } else if (fragment) {
+        restoreAndHoldPosition(article, () =>
+          scrollToFragment(article, fragment),
+        );
+      }
+    });
+  } else if (scrollY !== undefined && scrollY !== null) {
+    restoreScrollAfterRender(scrollY, article);
   }
 }
 
@@ -72,33 +86,94 @@ function decodeImages(root: ParentNode): Promise<void> | null {
     return null;
   }
 
-  return Promise.allSettled(images.map((image) => image.decode())).then(
-    () => undefined,
-  );
+  const isEmbedded = (image: HTMLImageElement): boolean =>
+    image.src.startsWith("data:");
+  const decoded = (group: HTMLImageElement[]): Promise<unknown> =>
+    Promise.allSettled(group.map((image) => image.decode()));
+
+  return Promise.all([
+    decoded(images.filter(isEmbedded)),
+    Promise.race([
+      decoded(images.filter((image) => !isEmbedded(image))),
+      new Promise((resolve) => setTimeout(resolve, REMOTE_IMAGE_WAIT_MS)),
+    ]),
+  ]).then(() => undefined);
 }
 
-function scrollToFragmentAfterRender(
+let releaseHeldPosition = (): void => undefined;
+
+// Restores a position, and restores it again whenever a remote image that is
+// still loading changes the layout, until the reader scrolls away from it.
+export function restoreAndHoldPosition(
   article: HTMLElement,
-  fragment: string,
+  restore: () => void,
 ): void {
-  window.requestAnimationFrame(() => {
-    if (!article.isConnected) {
+  if (!article.isConnected) {
+    return;
+  }
+
+  releaseHeldPosition();
+  restore();
+
+  const pending = new Set(
+    Array.from(article.querySelectorAll("img")).filter((image) => !image.complete),
+  );
+  if (pending.size === 0) {
+    return;
+  }
+
+  const root = document.documentElement;
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  let heldScrollY = window.scrollY;
+
+  // Only `update` scrolls while the position is held, because the browser's own
+  // adjustment is off. Any other offset is the reader's, unless the document
+  // became shorter and the browser had to move up to its new end.
+  const readerScrolled = (): boolean => {
+    const end = root.scrollHeight - window.innerHeight;
+    const movedToEnd = window.scrollY < heldScrollY && window.scrollY >= end - 1;
+    return window.scrollY !== heldScrollY && !movedToEnd;
+  };
+  const update = (): void => {
+    if (!article.isConnected || readerScrolled()) {
+      releaseHeldPosition();
       return;
     }
-    const target = findFragmentTarget(fragment);
-    if (target) {
-      target.scrollIntoView();
-    }
-  });
-}
+    restore();
+    heldScrollY = window.scrollY;
+  };
+  // Sees an image take up space before it has finished loading, and the article
+  // leaving the page. It runs after scroll events and before painting.
+  const resizes = new ResizeObserver(update);
 
-function restoreReadingPositionAfterRender(
-  article: HTMLElement,
-  position: DocumentReadingPosition,
-): void {
-  window.requestAnimationFrame(() => {
-    if (article.isConnected) {
-      restoreDocumentReadingPosition(article, position);
-    }
-  });
+  releaseHeldPosition = () => {
+    listeners.abort();
+    resizes.disconnect();
+    root.style.removeProperty("overflow-anchor");
+    releaseHeldPosition = () => undefined;
+  };
+
+  root.style.setProperty("overflow-anchor", "none");
+  resizes.observe(article);
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (readerScrolled()) {
+        releaseHeldPosition();
+      }
+    },
+    { signal },
+  );
+  for (const image of pending) {
+    const settle = (): void => {
+      update();
+      pending.delete(image);
+      if (pending.size === 0) {
+        releaseHeldPosition();
+      }
+    };
+    image.addEventListener("load", settle, { signal });
+    image.addEventListener("error", settle, { signal });
+  }
 }

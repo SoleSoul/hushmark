@@ -52,7 +52,7 @@ body {
   background: #f8f7f3;
 }
 
-#app {
+.app {
   min-height: 100vh;
 }
 
@@ -879,7 +879,7 @@ body {
   }
 
   body,
-  #app {
+  .app {
     min-width: 0;
     min-height: 0;
   }
