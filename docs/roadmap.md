@@ -87,7 +87,8 @@ Of 769 links to a heading or anchor in the same document, 718 work, 37 would wor
 
 - **Tauri 2.12 follow-up.** Upgraded 2026-10-23 and shipped in 0.3.1 through 0.4.0 (Tauri 2.12.7), validated by CI and by hand on Linux. No manual check of Windows setup or of macOS menus and Finder events is recorded since the upgrade; do one the next time a Windows machine or a Mac is at hand, or when those areas change.
 - **Mermaid 12 or 13.** No advisory requires it: since December 2026 an npm override makes Mermaid 11 use Hushmark's own KaTeX, which cleared GHSA-238p-pmpm-9mq7. Both majors need a decision first. Mermaid 12 raises its floor to Safari 17.4, above what the macOS 12 deployment target guarantees, and by default lays out and colors diagrams differently (`layout: dagre`, `theme`, and `look` settings keep the old appearance). Mermaid 13 is a rewrite that moves mathematics, HTML labels, and other features into plugins. Before accepting either, verify every diagram in `examples/mermaid-visual-inspection.md` at several zoom levels and in print, and remove the override if it is no longer needed.
-- **Other major updates.** Still on older majors: TypeScript 5 (7) and `@types/node` 24 (26).
+- **Tauri 2.13.** Available since December 2026; Hushmark is on 2.12.7. A Tauri update calls for the native checks in the release checklist, so combine it with the 2.12 follow-up above.
+- **Other updates.** The npm development tools and KaTeX were moved to their current majors on 2026-12-28. The Rust crates were updated only for advisories then, because most newer releases were days old; refresh them within their compatible ranges before the next release.
 
 ### Robustness
 
