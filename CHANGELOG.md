@@ -16,6 +16,7 @@
 - Follow links to anchors written in raw HTML, such as "back to top" links in READMEs.
 - Show local images whose links end in a query such as `?raw=true`.
 - Keep the reading position when changing layout while the reading line falls between two paragraphs.
+- Print documents with wide tables at full size. One long path or identifier in a table no longer shrinks the whole printout or gets cut off.
 - Make the keyboard's Refresh, Back, and Forward keys work on Linux.
 - Update dependencies.
 

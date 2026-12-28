@@ -18,6 +18,10 @@
     // Set by tests to simulate a write; versions of files never written are "1".
     versions: {},
     dialogResult: null,
+    // Windows setup, offered when a test provides its status. Tests set what each
+    // setup command changes, or the message of the error it throws.
+    setupStatus: window.__initialSetupStatus ?? null,
+    setupResults: {},
     pendingOpenDocuments: window.__initialPendingOpenDocuments ?? [],
     emit(event, payload) {
       for (const handlerId of listeners.get(event) ?? []) {
@@ -40,12 +44,26 @@
       : { path, navigationRoot: root, fileName, html, error: null, version: versionOf(path) };
   }
 
+  function runSetup(command) {
+    const result = harness.setupResults[command];
+    if (typeof result === "string") {
+      throw new Error(result);
+    }
+    harness.setupStatus = { ...harness.setupStatus, message: null, ...result };
+    return harness.setupStatus;
+  }
+
   const commands = {
+    get_setup_status: () => harness.setupStatus,
+    toggle_install: () => runSetup("toggle_install"),
+    toggle_open_with_support: () => runSetup("toggle_open_with_support"),
+    toggle_context_menu: () => runSetup("toggle_context_menu"),
+    remove_all_integration: () => runSetup("remove_all_integration"),
     async load_initial_view() {
       const doc = params.get("doc");
       return {
         platform,
-        capabilities: { setup: false },
+        capabilities: { setup: harness.setupStatus !== null },
         document: doc
           ? await loadDocument(`${root}/${doc}`)
           : { path: null, navigationRoot: null, fileName: null, html: null, error: null, version: null },

@@ -8,6 +8,9 @@ import type { DocumentReadingPosition } from "./types";
 // without them, so a server that never answers cannot hold it back.
 const REMOTE_IMAGE_WAIT_MS = 500;
 
+// Longer than ordinary words, so only paths, identifiers, and the like count.
+const LONG_WORD = /\S{25}/;
+
 export type DocumentPositionRequest = {
   fragment?: string | null;
   readingPosition?: DocumentReadingPosition | null;
@@ -31,6 +34,7 @@ export function prepareDocumentArticle(safeHtml: string): PreparedDocument {
 
   // The HTML is rendered and sanitized by Rust before it reaches the UI.
   content.innerHTML = safeHtml;
+  markLongTableWords(content);
   renderMath(content);
   article.append(content);
 
@@ -45,6 +49,16 @@ export function prepareDocumentArticle(safeHtml: string): PreparedDocument {
         ? null
         : Promise.all(preparations).then(() => undefined),
   };
+}
+
+// Lets print styles break long words in tables that would not fit the page,
+// without also breaking the short words of narrow columns.
+function markLongTableWords(content: HTMLElement): void {
+  for (const cell of content.querySelectorAll("td, th")) {
+    if (LONG_WORD.test(cell.textContent ?? "")) {
+      cell.classList.add("has-long-word");
+    }
+  }
 }
 
 export function restoreRequestedDocumentPosition(

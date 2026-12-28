@@ -969,6 +969,11 @@ body {
     word-break: normal;
   }
 
+  /* Without this, one long word shrinks the whole printout or is cut off. */
+  .document .has-long-word {
+    overflow-wrap: anywhere;
+  }
+
   .document img,
   .document .mermaid-diagram,
   .document .math-display,

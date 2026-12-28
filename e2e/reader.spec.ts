@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import type { SetupStatus } from "../src/types";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 
@@ -12,9 +13,13 @@ type OpenOptions = {
   html?: string | (() => string | null);
   platform?: Platform;
   pendingOpenDocuments?: string[];
+  setupStatus?: SetupStatus;
 };
 
-async function open(page: Page, { doc, html, platform = "linux", pendingOpenDocuments }: OpenOptions = {}) {
+async function open(
+  page: Page,
+  { doc, html, platform = "linux", pendingOpenDocuments, setupStatus }: OpenOptions = {},
+) {
   await page.exposeFunction("__readFixture", (name: string) => {
     if (html !== undefined && name === doc) {
       return typeof html === "function" ? html() : html;
@@ -30,6 +35,9 @@ async function open(page: Page, { doc, html, platform = "linux", pendingOpenDocu
       (window as unknown as { __printCount: number }).__printCount += 1;
     };
   }, pendingOpenDocuments ?? []);
+  await page.addInitScript((status) => {
+    (window as unknown as { __initialSetupStatus?: unknown }).__initialSetupStatus = status;
+  }, setupStatus ?? null);
   await page.addInitScript({ path: join(import.meta.dirname, "harness.js") });
 
   const query = new URLSearchParams({ platform });
@@ -355,6 +363,20 @@ test.describe("reader", () => {
       .poll(() => commands(page, "open_external_link"))
       .toEqual([{ url: "https://example.com" }, { url: "mailto:reader@example.com" }]);
     await expect(page).toHaveTitle("markdown-features.md - Hushmark");
+  });
+
+  test("stays light when the system is dark", async ({ page }) => {
+    await open(page, { doc: "example.md" });
+    const colors = () =>
+      article(page).evaluate((element) => [
+        getComputedStyle(document.body).backgroundColor,
+        getComputedStyle(element.querySelector("p")!).color,
+      ]);
+    const light = await colors();
+
+    await page.emulateMedia({ colorScheme: "dark" });
+
+    expect(await colors()).toEqual(light);
   });
 
   test("disables the WebView context menu", async ({ page }) => {
@@ -975,6 +997,226 @@ test.describe("macOS frontend", () => {
     await page.keyboard.press("Meta+p");
 
     await expect.poll(() => commands(page, "print_macos_document")).toHaveLength(1);
+    expect(await page.evaluate(() => (window as unknown as { __printCount: number }).__printCount)).toBe(0);
+  });
+});
+
+test.describe("printing", () => {
+  // The width between the print margins of an A4 page.
+  const PAGE_WIDTH = 673;
+
+  async function printLayout(page: Page, doc: string) {
+    await page.setViewportSize({ width: PAGE_WIDTH, height: 1000 });
+    await open(page, { doc });
+    await page.emulateMedia({ media: "print" });
+  }
+
+  for (const doc of [
+    "print-visual-inspection.md",
+    "math-visual-inspection.md",
+    "mermaid-visual-inspection.md",
+    "markdown-visual-inspection.md",
+  ]) {
+    test(`keeps ${doc} within the page`, async ({ page }) => {
+      await printLayout(page, doc);
+
+      const tooWide = await article(page).evaluate((element, width) => {
+        const blocks = element.querySelectorAll("p, pre, table, td, th, img, blockquote, h1, h2, h3");
+        return Array.from(blocks)
+          .filter((block) => block.getBoundingClientRect().right > width + 1)
+          .map((block) => `${block.tagName}: ${block.textContent?.slice(0, 60)}`);
+      }, PAGE_WIDTH);
+      expect(tooWide).toEqual([]);
+    });
+  }
+
+  test("breaks only long words in tables", async ({ page }) => {
+    await printLayout(page, "print-visual-inspection.md");
+
+    const lineCount = (text: string) =>
+      article(page)
+        .locator("td", { hasText: new RegExp(`^${text}$`) })
+        .evaluate((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size;
+        });
+    expect(await lineCount("Images")).toBe(1);
+    expect(await lineCount("Prose")).toBe(1);
+  });
+
+  test("wraps long code instead of cutting it off", async ({ page }) => {
+    await printLayout(page, "print-visual-inspection.md");
+
+    const cutOff = await article(page)
+      .locator("pre")
+      .evaluateAll((blocks) => blocks.filter((block) => block.scrollWidth > block.clientWidth + 1).length);
+    expect(cutOff).toBe(0);
+  });
+
+  test("has the same size at any zoom and layout", async ({ page }) => {
+    await printLayout(page, "math-visual-inspection.md");
+    const measure = () =>
+      article(page).evaluate((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return [Math.round(width), Math.round(height)];
+      });
+    const before = await measure();
+
+    await page.keyboard.press("Control+=");
+    await page.keyboard.press("Control+=");
+    await page.keyboard.press("Control+l");
+    expect(await zoomFactor(page)).toBe("1.2");
+    expect(await layout(page)).toBe("full-width");
+
+    expect(await measure()).toEqual(before);
+  });
+
+  test("leaves out Home", async ({ page }) => {
+    await open(page);
+    await page.emulateMedia({ media: "print" });
+
+    await expect(home(page)).toBeHidden();
+  });
+});
+
+test.describe("Windows setup", () => {
+  const FRESH: SetupStatus = {
+    appName: "Hushmark",
+    version: "1.2.0",
+    installedVersion: null,
+    installed: false,
+    runningInstalledCopy: false,
+    installedMatchesCurrent: false,
+    installAction: "install",
+    hasRegisteredIntegration: false,
+    fileHandlersRegistered: false,
+    contextMenuRegistered: false,
+    message: null,
+  };
+  const INSTALLED: SetupStatus = {
+    ...FRESH,
+    installed: true,
+    installedMatchesCurrent: true,
+    installAction: "current",
+  };
+
+  const setup = (page: Page) => page.locator(".app > .setup");
+  const row = (page: Page, label: string) => setup(page).locator(".integration-row", { hasText: label });
+
+  function onSetupCommand(page: Page, command: string, result: Partial<SetupStatus> | string): Promise<void> {
+    return page.evaluate(
+      ([name, value]) => {
+        (window as unknown as { __hushmark: { setupResults: Record<string, unknown> } }).__hushmark.setupResults[
+          name as string
+        ] = value;
+      },
+      [command, result] as const,
+    );
+  }
+
+  async function openSetup(page: Page, setupStatus: SetupStatus, action: string) {
+    await open(page, { platform: "windows", setupStatus });
+    await home(page).getByRole("button", { name: action, exact: true }).click();
+    await expect(setup(page)).toBeVisible();
+  }
+
+  test("is not offered on other platforms", async ({ page }) => {
+    await open(page);
+
+    await expect(home(page).getByRole("button")).toHaveCount(0);
+  });
+
+  for (const [installAction, homeAction, label] of [
+    ["install", "Install", "Install Hushmark"],
+    ["current", "Setup", "Installed copy"],
+    ["update", "Update", "Update Hushmark"],
+    ["downgrade", "Downgrade", "Downgrade Hushmark"],
+    ["reinstall", "Reinstall", "Reinstall Hushmark"],
+  ] as const) {
+    test(`names the ${installAction} action on Home and in Setup`, async ({ page }) => {
+      const installed = installAction !== "install";
+      await openSetup(
+        page,
+        {
+          ...FRESH,
+          installAction,
+          installed,
+          installedMatchesCurrent: installAction === "current",
+          installedVersion: installed && installAction !== "current" ? "1.1.0" : null,
+        },
+        homeAction,
+      );
+
+      await expect(row(page, label)).toBeVisible();
+      await expect(setup(page).getByRole("button", { name: "Remove installed copy" })).toHaveCount(
+        installed && installAction !== "current" ? 1 : 0,
+      );
+    });
+  }
+
+  test("Back and Ctrl+H return to Home", async ({ page }) => {
+    await openSetup(page, FRESH, "Install");
+    await setup(page).getByRole("button", { name: "Back" }).click();
+    await expect(home(page)).toBeVisible();
+
+    await home(page).getByRole("button", { name: "Install" }).click();
+    await expect(setup(page)).toBeVisible();
+    await page.keyboard.press("Control+h");
+    await expect(home(page)).toBeVisible();
+  });
+
+  test("shows the state that each action leaves", async ({ page }) => {
+    await openSetup(page, FRESH, "Install");
+    await onSetupCommand(page, "toggle_open_with_support", {
+      ...INSTALLED,
+      fileHandlersRegistered: true,
+      message: { kind: "success", text: "Hushmark was installed and Open With support was added.", details: null },
+    });
+
+    await expect(row(page, "Show Hushmark in Open With")).toHaveAttribute("aria-pressed", "false");
+    await row(page, "Show Hushmark in Open With").click();
+
+    await expect(row(page, "Show Hushmark in Open With")).toHaveAttribute("aria-pressed", "true");
+    await expect(row(page, "Installed copy")).toHaveAttribute("aria-pressed", "true");
+    await expect(setup(page)).toContainText("Open With support was added.");
+    expect(await commands(page, "toggle_open_with_support")).toHaveLength(1);
+  });
+
+  test("keeps the previous state and explains a failed action", async ({ page }) => {
+    await openSetup(page, FRESH, "Install");
+    await onSetupCommand(page, "toggle_install", "Access is denied.");
+
+    await row(page, "Install Hushmark").click();
+
+    await expect(setup(page)).toContainText("That change could not be completed.");
+    await expect(setup(page)).toContainText("Access is denied.");
+    await expect(row(page, "Install Hushmark")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("asks before the running installed copy removes itself", async ({ page }) => {
+    await openSetup(page, { ...INSTALLED, runningInstalledCopy: true }, "Setup");
+
+    await row(page, "Installed copy").click();
+    await expect(setup(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(setup(page).getByRole("button", { name: "Uninstall" })).toHaveCount(0);
+
+    await row(page, "Installed copy").click();
+    await setup(page).getByRole("button", { name: "Cancel" }).click();
+    expect(await commands(page, "toggle_install")).toHaveLength(0);
+
+    await onSetupCommand(page, "toggle_install", FRESH);
+    await row(page, "Installed copy").click();
+    await setup(page).getByRole("button", { name: "Uninstall" }).click();
+    await expect(row(page, "Install Hushmark")).toBeVisible();
+    expect(await commands(page, "toggle_install")).toHaveLength(1);
+  });
+
+  test("printing does nothing", async ({ page }) => {
+    await openSetup(page, FRESH, "Install");
+    await page.keyboard.press("Control+p");
+
     expect(await page.evaluate(() => (window as unknown as { __printCount: number }).__printCount)).toBe(0);
   });
 });
