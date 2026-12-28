@@ -86,7 +86,7 @@ Of 769 links to a heading or anchor in the same document, 718 work, 37 would wor
 ### Dependencies
 
 - **Tauri 2.12 follow-up.** Upgraded 2026-10-23 and shipped in 0.3.1 through 0.4.0 (Tauri 2.12.7), validated by CI and by hand on Linux. No manual check of Windows setup or of macOS menus and Finder events is recorded since the upgrade; do one the next time a Windows machine or a Mac is at hand, or when those areas change.
-- **Mermaid 12.** Two low-severity advisories remain in the KaTeX copy bundled by Mermaid 11. Mermaid 12 resolves them but is a major upgrade; verify every diagram in `examples/mermaid-visual-inspection.md` at several zoom levels and in print before accepting it.
+- **Mermaid 12 or 13.** One low-severity advisory (GHSA-238p-pmpm-9mq7) remains in the KaTeX copy bundled by Mermaid 11. Mermaid 12.2 and later resolve it, and 13 is now the current major. Either is a major upgrade; verify every diagram in `examples/mermaid-visual-inspection.md` at several zoom levels and in print before accepting it.
 - **Other major updates.** Dependencies were updated within their compatible ranges for 0.4.0. Still on older majors: KaTeX 0.18 (0.19 available; check `examples/math-visual-inspection.md` on screen and in print), vite 7 (8), TypeScript 5 (7), and `@types/node` 24 (26). Take each separately, with its own checks.
 
 ### Robustness

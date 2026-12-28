@@ -1701,6 +1701,7 @@ mod tests {
         "<math><annotation-xml encoding=\"text/html\"><img src=x onerror=alert(1)></annotation-xml></math>",
         "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>",
         "<math><mi xlink:href=\"javascript:alert(1)\">x</mi></math>",
+        "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><set href=\"javascript:alert(1)\"><mi>x</mi></set></math>",
         "<p style=\"background:url(javascript:alert(1))\">x</p>",
         "<p style=\"background:URL('https://tracker.example/x')\">x</p>",
         "<style>@import 'https://tracker.example/x.css';</style>",
