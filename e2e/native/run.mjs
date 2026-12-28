@@ -19,6 +19,9 @@ if (!process.env.CI && process.env.HUSHMARK_NATIVE_TESTS !== "1") {
 }
 
 const TIMEOUT_MS = 15_000;
+// The first start on a fresh machine also sets up the WebView. On Windows release
+// runners that took 8 seconds twice and more than 15 once.
+const FIRST_START_TIMEOUT_MS = 60_000;
 // Long enough for a WebView that wrongly restarts to ask for its first view.
 const QUIET_MS = 1_500;
 
@@ -92,8 +95,8 @@ function launch(...args) {
   return app;
 }
 
-const showsTitle = (app, title) =>
-  until(`a window titled "${title}"`, async () => (await driver.title(app.pid)) === title);
+const showsTitle = (app, title, timeout) =>
+  until(`a window titled "${title}"`, async () => (await driver.title(app.pid)) === title, timeout);
 
 async function press(app, chord) {
   await driver.focus(app.pid);
@@ -127,7 +130,9 @@ const second = document("second.md", "# Second\n");
 
 console.log("Reader");
 let app = launch(first);
-await step("opens the document named at launch", () => showsTitle(app, titleOf("first.md")));
+await step("opens the document named at launch", () =>
+  showsTitle(app, titleOf("first.md"), FIRST_START_TIMEOUT_MS),
+);
 
 for (const chord of keys.reload) {
   await step(`${chord} reads the document again`, () => reloads(app, () => press(app, chord)));
