@@ -88,7 +88,7 @@ Of 769 links to a heading or anchor in the same document, 718 work, 37 would wor
 
 ### Robustness
 
-- **Deeply nested documents.** Sanitizing is quadratic in HTML nesting depth (measured 2026-10-23: 10,000 nested blockquotes take 0.3 seconds, 100,000 take 31 seconds; nested raw `<div>` elements behave the same). The cost is in the sanitizer's HTML parser, not in Hushmark code. Options: cap nesting depth before sanitizing, as browsers cap DOM depth; make the document-loading commands asynchronous so rendering runs off the main thread and the window stays responsive; or both. Either changes behavior for pathological files only.
+- **Deeply nested documents.** Sanitizing is quadratic in HTML nesting depth (measured 2026-10-23: 10,000 nested blockquotes take 0.3 seconds, 100,000 take 31 seconds; nested raw `<div>` elements behave the same). The cost is in the sanitizer's HTML parser, not in Hushmark code. Since December 2026 documents are read off the main thread, so the window stays responsive meanwhile. Capping the nesting depth before sanitizing, as browsers cap DOM depth, would also shorten the wait; it affects pathological files only.
 
 ### Presentation and distribution
 

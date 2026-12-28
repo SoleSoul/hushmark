@@ -52,6 +52,8 @@ type AppMode = "reader" | "setup";
 
 // How long a text selection postpones an automatic reload.
 const SELECTION_HOLD_MS = 30_000;
+// How long the window stays hidden while the first document is being read.
+const FIRST_VIEW_WAIT_MS = 500;
 
 const appElement = document.querySelector<HTMLElement>("main.app");
 
@@ -72,6 +74,7 @@ let documentViewPreferences: DocumentViewPreferences = {
   ...DEFAULT_DOCUMENT_VIEW,
 };
 let documentRenderId = 0;
+let openRequestId = 0;
 let selectionChangedAt = 0;
 let platformOpenQueue = Promise.resolve();
 let platformShell: PlatformShell = defaultPlatformShell;
@@ -337,6 +340,7 @@ function emptySetupActionLabel(status: SetupStatus): string {
 }
 
 function openSetupFromEmptyState(status: SetupStatus): void {
+  openRequestId += 1;
   currentMode = "setup";
   setReaderWindowTitle(WINDOWS_SETUP_TITLE);
   renderSetup(app, status, { onBackToHome: returnToHomeFromSetup });
@@ -386,6 +390,14 @@ async function openExternalLink(url: string): Promise<void> {
   }
 }
 
+// Documents are read in the background, so the reader can go elsewhere before one
+// arrives. The returned function tells whether it is still wanted.
+function beginOpening(): () => boolean {
+  openRequestId += 1;
+  const requestId = openRequestId;
+  return () => requestId === openRequestId;
+}
+
 async function openLinkedDocument(href: string): Promise<void> {
   const currentPath = currentDocument?.path;
   const navigationRoot = currentDocument?.navigationRoot;
@@ -394,7 +406,7 @@ async function openLinkedDocument(href: string): Promise<void> {
     return;
   }
 
-  saveActiveReadingPosition();
+  const isWanted = beginOpening();
 
   try {
     const linkedDocument = await invoke<LinkedDocument>("load_linked_document", {
@@ -402,6 +414,9 @@ async function openLinkedDocument(href: string): Promise<void> {
       navigationRoot,
       href,
     });
+    if (!isWanted()) {
+      return;
+    }
 
     if (linkedDocument.document.error) {
       showDocumentMessage(
@@ -411,8 +426,12 @@ async function openLinkedDocument(href: string): Promise<void> {
       return;
     }
 
+    saveActiveReadingPosition();
     pushDocumentNavigation(linkedDocument.document, linkedDocument.fragment);
   } catch (error) {
+    if (!isWanted()) {
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     showDocumentMessage("This linked file could not be opened.", message);
   }
@@ -473,6 +492,7 @@ function renderNavigationEntry(
   entry: NavigationEntry,
   options: { scrollY?: number | null } = {},
 ): void {
+  openRequestId += 1;
   if (entry.view.kind === "home") {
     renderHome(options.scrollY ?? entry.scrollY);
     syncPlatformShellState();
@@ -788,11 +808,15 @@ async function openTopLevelDocument(path: string): Promise<void> {
   const openedFromHome = navigation.activeEntry?.view.kind === "home";
   saveActiveReadingPosition();
   renderState("loading", "Opening Markdown file...");
+  const isWanted = beginOpening();
 
   try {
     const documentView = await invoke<LoadedDocument>("load_dropped_document", {
       path,
     });
+    if (!isWanted()) {
+      return;
+    }
     currentMode = "reader";
     if (openedFromHome && navigation.activeEntry?.view.kind === "home") {
       pushDocumentNavigation(documentView, null);
@@ -800,6 +824,9 @@ async function openTopLevelDocument(path: string): Promise<void> {
       resetNavigation(documentView);
     }
   } catch (error) {
+    if (!isWanted()) {
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     setReaderWindowTitle(ERROR_WINDOW_TITLE);
     renderState("error", "This file could not be opened.", message);
@@ -869,8 +896,18 @@ async function start(): Promise<void> {
     console.error("failed to register drag-and-drop handler", error);
   });
 
+  const isWanted = beginOpening();
+  const slowStart = setTimeout(() => {
+    if (isWanted()) {
+      renderState("loading", "Opening Markdown file...");
+    }
+    void revealWindow();
+  }, FIRST_VIEW_WAIT_MS);
+
   try {
-    const startupView = await invoke<StartupView>("load_initial_view");
+    const startupView = await invoke<StartupView>("load_initial_view").finally(() =>
+      clearTimeout(slowStart),
+    );
     currentPlatform = startupView.platform;
     document.documentElement.dataset.platform = startupView.platform;
     platformCapabilities = startupView.capabilities;
@@ -902,7 +939,9 @@ async function start(): Promise<void> {
       throw new Error("Initial document state was not returned.");
     }
 
-    resetNavigation(startupView.document);
+    if (isWanted()) {
+      resetNavigation(startupView.document);
+    }
 
     try {
       const pendingPaths = await platformShell.takePendingOpenDocuments();

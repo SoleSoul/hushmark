@@ -10,7 +10,9 @@ type Platform = "linux" | "windows" | "macos";
 type OpenOptions = {
   doc?: string;
   /** Rendered HTML to serve as `doc` instead of an exported example; null for a missing file. */
-  html?: string | (() => string | null);
+  html?: string | (() => string | null | Promise<string | null>);
+  /** False to start on Home and leave `doc` to be opened by the test. */
+  openAtLaunch?: boolean;
   platform?: Platform;
   pendingOpenDocuments?: string[];
   setupStatus?: SetupStatus;
@@ -18,7 +20,7 @@ type OpenOptions = {
 
 async function open(
   page: Page,
-  { doc, html, platform = "linux", pendingOpenDocuments, setupStatus }: OpenOptions = {},
+  { doc, html, openAtLaunch = true, platform = "linux", pendingOpenDocuments, setupStatus }: OpenOptions = {},
 ) {
   await page.exposeFunction("__readFixture", (name: string) => {
     if (html !== undefined && name === doc) {
@@ -41,7 +43,7 @@ async function open(
   await page.addInitScript({ path: join(import.meta.dirname, "harness.js") });
 
   const query = new URLSearchParams({ platform });
-  if (doc) {
+  if (doc && openAtLaunch) {
     query.set("doc", doc);
   }
   await page.goto(`/?${query}`);
@@ -835,6 +837,59 @@ test.describe("reload", () => {
 
     await page.evaluate(() => window.getSelection()!.removeAllRanges());
     await expect(article(page)).toContainText("added 14");
+  });
+});
+
+test.describe("slow documents", () => {
+  // Serves example documents, holding back `name` until the returned function is called.
+  function holdBack(name: string) {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { html: () => released.then(() => `<h1>Slow ${name}</h1>`), release };
+  }
+
+  const windowTitle = (page: Page) => page.evaluate(() => document.title);
+
+  test("shows the window while the first document is being read", async ({ page }) => {
+    const { html, release } = holdBack("first");
+    const opened = open(page, { doc: "slow.md", html });
+
+    await expect(page.getByText("Opening Markdown file...")).toBeVisible();
+    await expect.poll(() => commands(page, "plugin:window|show").then((shown) => shown.length)).toBe(1);
+
+    release();
+    await opened;
+    await expect(article(page)).toContainText("Slow first");
+  });
+
+  test("a document that arrives after the reader left for Home is dropped", async ({ page }) => {
+    const { html, release } = holdBack("dropped");
+    await open(page, { doc: "slow.md", html, openAtLaunch: false });
+    await emit(page, "tauri://drag-drop", { paths: ["/examples/slow.md"], position: { x: 0, y: 0 } });
+    await expect(page.locator(".state--loading")).toBeVisible();
+
+    await page.keyboard.press("Control+h");
+    await expect(home(page)).toBeVisible();
+    release();
+    await page.waitForTimeout(300);
+
+    await expect(home(page)).toBeVisible();
+    expect(await windowTitle(page)).toBe("Hushmark");
+  });
+
+  test("a dropped document replaces a first document that is still being read", async ({ page }) => {
+    const { html, release } = holdBack("first");
+    const opened = open(page, { doc: "slow.md", html });
+    await expect(page.getByText("Opening Markdown file...")).toBeVisible();
+
+    await emit(page, "tauri://drag-drop", { paths: ["/examples/example.md"], position: { x: 0, y: 0 } });
+    await opened;
+    release();
+    await page.waitForTimeout(300);
+
+    await expect(article(page)).not.toContainText("Slow first");
   });
 });
 

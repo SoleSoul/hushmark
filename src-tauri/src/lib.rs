@@ -63,7 +63,10 @@ fn launch_check_enabled() -> bool {
     std::env::var_os(LAUNCH_CHECK_ENV).is_some()
 }
 
-#[tauri::command]
+// Reading and rendering a document runs off the main thread, so that a slow disk,
+// a network folder, or a pathological document cannot freeze the window.
+
+#[tauri::command(async)]
 fn load_initial_view(window: tauri::Window) -> Result<StartupView, String> {
     let document = load_initial_document_from_arg(first_document_arg(std::env::args_os().skip(1)));
     set_window_title(&window, &document);
@@ -88,36 +91,26 @@ fn finish_launch_check(passed: bool, report: String, app: tauri::AppHandle) -> R
     Ok(())
 }
 
-#[tauri::command]
-fn load_dropped_document(path: String, window: tauri::Window) -> LoadedDocument {
-    let document = load_dropped_markdown_file(PathBuf::from(path));
-    set_window_title(&window, &document);
-
-    document
+// The frontend names the window after a document when it shows it, which it does
+// not if the reader has moved on in the meantime.
+#[tauri::command(async)]
+fn load_dropped_document(path: String) -> LoadedDocument {
+    load_dropped_markdown_file(PathBuf::from(path))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_linked_document(
     current_path: String,
     navigation_root: String,
     href: String,
-    window: tauri::Window,
 ) -> LinkedDocument {
-    let linked_document = load_linked_markdown_file(
+    load_linked_markdown_file(
         PathBuf::from(current_path),
         PathBuf::from(navigation_root),
         href,
-    );
-
-    if linked_document.document.error.is_none() {
-        set_window_title(&window, &linked_document.document);
-    }
-
-    linked_document
+    )
 }
 
-/// Runs off the main thread, like `document_version`, so a slow disk or network
-/// folder cannot freeze the window while a document is being read.
 #[tauri::command(async)]
 fn reload_document(path: String, navigation_root: Option<String>) -> LoadedDocument {
     reload_markdown_file(

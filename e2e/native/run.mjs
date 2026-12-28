@@ -183,6 +183,20 @@ if (driver.useHebrewKeyboard) {
   });
 }
 
+console.log("Slow document");
+await step("a document that takes very long to read does not freeze the window", async () => {
+  // Rendering time grows with the square of the nesting depth.
+  const slow = launch(document("slow.md", `${">".repeat(50_000)} deep\n`));
+  try {
+    await showsTitle(slow, "Hushmark");
+    await press(slow, keys.open);
+    await until("the file dialog", () => driver.hasDialog(slow.pid));
+    assert((await driver.title(slow.pid)) === "Hushmark", "the document was read too soon to test anything");
+  } finally {
+    await slow.stop();
+  }
+});
+
 const context = {
   app: () => app,
   assert,
