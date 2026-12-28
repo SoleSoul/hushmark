@@ -151,7 +151,7 @@ This behavior is stable for Hushmark, but it is not claimed to be exact GitHub a
 
 Open `examples/markdown-features.md` when checking general reader changes. Open `examples/math-visual-inspection.md` for inline and display mathematics, currency, invalid input, narrow-window overflow, zoom/layout behavior, and printing. Open `examples/mermaid-visual-inspection.md` for diagram rendering, author configuration, invalid-source fallback, navigation stability, zoom/layout behavior, and printing.
 
-Manual visual checklist:
+What the examples should show. The browser tests check most of this; look at the examples when changing styles or rendering markup:
 
 - The document stays within the reading column.
 - Headings H1-H6 are readable and clearly ordered.

@@ -91,6 +91,19 @@ jobs:
           releaseDraft: true
           prerelease: false
 
+      # Tests the released file itself, including setup on a clean account.
+      - name: Test the Windows executable
+        timeout-minutes: 5
+        run: node e2e/native/run.mjs src-tauri/target/release/hushmark.exe
+
+      - name: Upload native test screenshots
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-test-results-windows
+          path: test-results/
+          if-no-files-found: ignore
+
       - name: Upload Windows executable artifact
         uses: actions/upload-artifact@v7
         with:
@@ -205,6 +218,24 @@ jobs:
           cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Hushmark_${version}_universal.dmg" "release-artifacts/$asset_name"
           echo "asset_name=$asset_name" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
+
+      # Installs the app from the DMG as a user would, and tests that copy.
+      - name: Test the app in the DMG
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "release-artifacts/${{ steps.prepare-artifact.outputs.asset_name }}"
+          ditto "$RUNNER_TEMP/dmg/Hushmark.app" /Applications/Hushmark.app
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          node e2e/native/run.mjs /Applications/Hushmark.app/Contents/MacOS/hushmark
+
+      - name: Upload native test screenshots
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-test-results-macos
+          path: test-results/
+          if-no-files-found: ignore
 
       - name: Upload unsigned macOS workflow artifact
         uses: actions/upload-artifact@v7

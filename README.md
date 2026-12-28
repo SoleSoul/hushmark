@@ -89,7 +89,7 @@ git diff --check
 
 Project notes for contributors and coding agents are in [AGENTS.md](AGENTS.md) and [docs/project-context.md](docs/project-context.md).
 
-macOS build, signing, Finder, and smoke-test details are in [docs/macos-support.md](docs/macos-support.md).
+macOS build, signing, Finder, and test details are in [docs/macos-support.md](docs/macos-support.md).
 
 ## License
 

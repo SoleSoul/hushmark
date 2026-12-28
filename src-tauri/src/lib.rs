@@ -24,6 +24,7 @@ use setup::{
     toggle_open_with_support as toggle_app_open_with_support, SetupActionResult, SetupStatus,
 };
 use startup::first_document_arg;
+use tauri::{ipc::Invoke, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +53,11 @@ struct StartupView {
 /// Set by CI to launch the real app, report whether the first document
 /// rendered, and exit. It has no effect when unset.
 const LAUNCH_CHECK_ENV: &str = "HUSHMARK_LAUNCH_CHECK";
+
+/// Set by the native tests in `e2e/native` to print each command the frontend
+/// sends, which shows from outside whether a key press reached the reader or
+/// restarted the WebView. It has no effect when unset.
+const TRACE_ENV: &str = "HUSHMARK_TRACE";
 
 fn launch_check_enabled() -> bool {
     std::env::var_os(LAUNCH_CHECK_ENV).is_some()
@@ -206,6 +212,18 @@ fn default_window_title(document: &LoadedDocument) -> String {
     }
 }
 
+fn traced(
+    handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    let enabled = std::env::var_os(TRACE_ENV).is_some();
+    move |invoke| {
+        if enabled {
+            println!("Hushmark trace: {}", invoke.message.command());
+        }
+        handler(invoke)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -216,7 +234,7 @@ pub fn run() {
     let builder = macos::configure(builder);
 
     #[cfg(windows)]
-    let builder = builder.invoke_handler(tauri::generate_handler![
+    let builder = builder.invoke_handler(traced(tauri::generate_handler![
         load_initial_view,
         load_dropped_document,
         load_linked_document,
@@ -229,10 +247,10 @@ pub fn run() {
         toggle_context_menu,
         remove_all_integration,
         open_external_link
-    ]);
+    ]));
 
     #[cfg(all(not(windows), not(target_os = "macos")))]
-    let builder = builder.invoke_handler(tauri::generate_handler![
+    let builder = builder.invoke_handler(traced(tauri::generate_handler![
         load_initial_view,
         load_dropped_document,
         load_linked_document,
@@ -240,10 +258,10 @@ pub fn run() {
         document_version,
         finish_launch_check,
         open_external_link
-    ]);
+    ]));
 
     #[cfg(target_os = "macos")]
-    let builder = builder.invoke_handler(tauri::generate_handler![
+    let builder = builder.invoke_handler(traced(tauri::generate_handler![
         load_initial_view,
         load_dropped_document,
         load_linked_document,
@@ -254,7 +272,7 @@ pub fn run() {
         macos::macos_frontend_ready,
         macos::print_macos_document,
         macos::update_macos_menu_state
-    ]);
+    ]));
 
     #[cfg(target_os = "macos")]
     {

@@ -56,17 +56,8 @@ GitHub Actions builds the same Universal target for manual workflow runs and ver
 
 Developer ID signing and notarization are optional future release improvements. If adopted, use a **Developer ID Application** certificate and keep all signing and notarization credentials in GitHub Actions secrets; never commit credentials or certificate exports.
 
-## Intel Mac Smoke Test
+## Tests
 
-Test both a development build and the Universal DMG on the Intel Mac:
+`e2e/native/darwin.mjs` drives the real app on GitHub's macOS runners through System Events: Command shortcuts, menu items and their enabled and checked state, the file dialog, the print sheet, Command-W and the Dock, opening files in Finder while Hushmark is quit and running, and Command-Q. CI runs it on Apple Silicon for every push. The Release workflow runs it on Intel against the app copied from the DMG, and also checks both architectures, the deployment target, and the Finder declarations.
 
-1. Launch with no file and confirm the Hushmark window title and page heading, Home / Help contents, native menu bar, traffic lights, light reader appearance, and focus.
-2. Check Command-O and File → Open from both Home / Help and an open document; check Command-P, Command-W, Dock reopen, Command-H, Command-Q, and Control-Command-F.
-3. Check Shift-Command-H and Command-Question Mark reach the same Home / Help history entry; Command-[ and Command-] navigate history, and the native window title switches between each document name and Hushmark.
-4. Open `.md` and `.markdown` while quit and running, with Finder Open, Open With, and a Dock-icon drop.
-5. Confirm Hushmark appears as an alternate viewer and does not replace the current default handler.
-6. Edit the open file and confirm it reloads by itself; check Command-R and View → Reload. Check Command-L switches between Page and Full Width, both direct View-menu choices work, and zoom, reading-position restoration, and full screen remain correct.
-7. Switch macOS between Light and Dark appearances and confirm the reader remains consistently light; check trackpad scrolling, selection, Command-C, and Select All.
-8. Open the Markdown, math, Mermaid, and print visual-inspection examples and check typography, code, tables, task lists, RTL/Hebrew, KaTeX, diagrams, local raster/SVG images, fragments, links, overflow, errors, and printing.
-9. Inspect the built app with `lipo -info` and confirm both `x86_64` and `arm64` are present.
-10. For a release candidate, download the GitHub-built DMG, confirm the unsigned Gatekeeper flow, and launch the copy installed in Applications. If signing is added later, also verify the signature, notarization, and stapled ticket.
+The macOS frontend and the reader under WebKit are covered by the browser tests. The unsigned Gatekeeper prompt is not tested. See "Tests Instead Of Manual Checks" in `docs/release-checklist.md`.

@@ -65,7 +65,7 @@ For detailed behavior, see `docs/markdown-support.md` and `docs/windows-integrat
 
 Keep Tauri JavaScript and Rust plugin versions aligned. Dialog support is currently pinned in npm and Cargo metadata. The Rust-only opener plugin provides shared operating-system external-link access behind Hushmark's URL allowlist.
 
-Windows release artifacts and Windows smoke tests should be produced through GitHub Actions or a Windows machine. macOS bundle checks should run through GitHub Actions, and native Finder, menu, lifecycle, Gatekeeper, and visual behavior should be tested on a Mac. Linux checks remain useful for the shared reader, but they are not substitutes for native Windows or macOS validation.
+Windows and macOS release artifacts are built and tested through GitHub Actions. Linux checks remain useful for the shared reader, but they are not substitutes for native Windows or macOS validation.
 
 ## Version And Releases
 
@@ -88,7 +88,8 @@ See `docs/reader-design.md` for the focused design note.
 ## Known Limitations
 
 - Frontend unit tests (Vitest, `npm test`) cover pure logic such as navigation history, link classification, shortcuts, and view preferences.
-- Browser tests (Playwright, `npm run test:e2e`, in `e2e/`) run the built frontend, under the Content Security Policy from `src-tauri/tauri.conf.json`, against a fake Tauri backend that serves example documents exported by the Rust renderer. They cover navigation, reading-position restoration, zoom and layout, links, the file picker, drag and drop, printing, mathematics, Mermaid, images, and the macOS frontend shell (shortcuts, menu commands, Finder open events, menu state). CI runs them in Edge on Windows, WebKit on macOS, and Chromium and WebKit on Linux. They do not exercise the Rust shell, native dialogs, menus, window chrome, or OS integration, which still need manual smoke tests when touched; see `docs/release-checklist.md`.
+- Browser tests (Playwright, `npm run test:e2e`, in `e2e/`) run the built frontend, under the Content Security Policy from `src-tauri/tauri.conf.json`, against a fake Tauri backend that serves example documents exported by the Rust renderer. They cover navigation, reading-position restoration, zoom and layout, links, the file picker, drag and drop, printing, mathematics, Mermaid, images, and the macOS frontend shell (shortcuts, menu commands, Finder open events, menu state). CI runs them in Edge on Windows, WebKit on macOS, and Chromium and WebKit on Linux. They do not exercise the Rust shell, native dialogs, menus, or OS integration, which the native tests cover.
+- Native tests (`e2e/native/`, run by CI on every platform) start the real app and drive it through the operating system: xdotool on Linux, SendInput and UI Automation on Windows, System Events on macOS. With `HUSHMARK_TRACE` set, the app prints the commands its frontend sends, which shows whether a key press reached the reader or restarted the WebView; the variable has no effect when unset. They take over the keyboard focus and, on Windows, install and remove Hushmark, so they refuse to start outside CI unless `HUSHMARK_NATIVE_TESTS=1` is set. Releases rely on these tests rather than manual checks; `docs/release-checklist.md` lists what is not covered.
 - CI also launches the real debug app on each platform with `HUSHMARK_LAUNCH_CHECK=1` and the Mermaid and mathematics examples. With that variable set, the frontend (`src/launchCheck.ts`) reports what rendered and the app exits with the result, catching startup, WebView, and bundled-asset failures. The variable has no effect when unset.
 - Markdown support is intentionally limited; Hushmark is not full GitHub-Flavored Markdown. See `docs/markdown-support.md`.
 - Windows default-app assignment remains user-controlled. Hushmark registers itself as a candidate for Open With, but the setup page does not try to guide or automate default-app selection.
@@ -104,10 +105,10 @@ See `docs/reader-design.md` for the focused design note.
 
 - `docs/reader-design.md`: Product restraint and reader design boundaries.
 - `docs/markdown-support.md`: Markdown feature baseline, link behavior, anchors, fixtures, and limitations.
-- `docs/windows-integration.md`: Install path, registry keys, setup behavior, and Windows manual tests.
+- `docs/windows-integration.md`: Install path, registry keys, setup behavior, and Windows tests.
 - `docs/linux-support.md`: Linux runtime policy, package responsibilities, and remaining validation.
-- `docs/macos-support.md`: Native Mac behavior, Finder integration, Universal DMG builds, signing, and smoke tests.
-- `docs/printing.md`: Printing behavior, stylesheet policy, and manual validation.
+- `docs/macos-support.md`: Native Mac behavior, Finder integration, Universal DMG builds, signing, and tests.
+- `docs/printing.md`: Printing behavior, stylesheet policy, and tests.
 - `docs/document-view.md`: Document layout, zoom, reading-position, and launch-default behavior.
 - `docs/table-layout-optimization.md`: Research note on possible minimum-height table sizing beyond the current browser algorithm.
 - `docs/roadmap.md`: Active ideas and possible future work.

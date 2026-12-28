@@ -87,41 +87,15 @@ Hushmark does not automatically set itself as the default Markdown app.
 
 Windows 10/11 default-app selection is intentionally user-controlled and stored in protected `UserChoice` entries. Hushmark registers itself as a candidate handler for Open With, but the setup page does not include a Default Apps shortcut or attempt to change the default handler.
 
-## Manual test steps
+## Tests
 
-Build release:
+`e2e/native/win32.mjs` drives the real app on GitHub's Windows runners, in CI and, for the released executable, in the Release workflow. It clicks the Setup page through Windows' accessibility interface and checks the result in the file system, the registry, and Explorer's own list of right-click commands:
 
-```powershell
-npm run build
-Push-Location .\src-tauri; cargo fmt; cargo test --quiet; Pop-Location
-npm run tauri -- build
-```
+- **Install** on Home opens Setup, which installs Hushmark.
+- Open With registration is added and removed.
+- The right-click entry is offered for a Markdown file and opens it in the installed copy.
+- The running installed copy asks before uninstalling, can be cancelled, and then removes its registry entries, its executable, and its folder, and closes.
 
-Run standalone:
+The browser tests cover the Setup page's other states: the Install, Update, Downgrade, Reinstall, and Setup labels, messages, failed actions, and returning to Home. Unit tests cover the version comparison behind the labels.
 
-```powershell
-.\src-tauri\target\release\hushmark.exe .\examples\example.md
-```
-
-Test a copied executable:
-
-```powershell
-$temp = Join-Path $env:TEMP "hushmark-standalone-test"
-New-Item -ItemType Directory -Force -Path $temp
-Copy-Item .\src-tauri\target\release\hushmark.exe "$temp\Hushmark.exe"
-& "$temp\Hushmark.exe" .\examples\example.md
-```
-
-In setup:
-
-1. Run Hushmark without a document, open setup from the top-right action, and confirm **Back** returns to Help from the same target position. Confirm Ctrl+H also returns to Help.
-2. Click **Install Hushmark** and confirm `%LOCALAPPDATA%\Programs\Hushmark\Hushmark.exe` exists.
-3. Confirm the empty-state action reads a quiet **Setup** when the installed copy is current.
-4. Run a newer standalone build and confirm **Update Hushmark**. Run an older standalone build and confirm **Downgrade Hushmark**.
-5. Confirm setup identifies whether the current process is the installed copy or a standalone copy.
-6. From a fresh state, click **Show Hushmark in Open With** and confirm setup auto-installs Hushmark before adding Open With registration.
-7. Click **Show Hushmark in Open With** again and confirm only Open With registration is removed.
-8. From a fresh state, click **Add right-click menu entry** and confirm setup auto-installs Hushmark before adding context-menu entries.
-9. Right-click a `.md` / `.markdown` file and check that **Open with Hushmark** appears.
-10. Confirm there is no Default Apps control in setup.
-11. Run the installed executable, click **Installed copy**, and confirm the inline uninstall prompt can be cancelled without changes. Open it again, choose **Uninstall**, and confirm the app exits, its owned registry entries are gone, and the empty `%LOCALAPPDATA%\Programs\Hushmark` directory is removed shortly afterward.
+The native tests install and remove Hushmark for the current user, so outside CI they refuse to start unless `HUSHMARK_NATIVE_TESTS=1` is set, and they do not touch an existing installation.

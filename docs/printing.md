@@ -6,20 +6,8 @@ The print stylesheet removes the screen reading-column limit and padding, resets
 
 Hushmark does not provide custom printer controls, silent printing, or a separate PDF-export path. Printer selection, page size, browser-generated headers and footers, and PDF output are controlled by the native print dialog.
 
-## Manual Validation
+Allowing a break anywhere in every table cell would split short words in narrow columns, and not allowing it lets one long path or identifier shrink the whole printout. Hushmark therefore marks the cells that contain a very long word, and only those may break inside words.
 
-Open `examples/print-visual-inspection.md`, use the platform-standard print shortcut, and inspect print preview and Print to PDF. Confirm:
+## Tests
 
-- only the document is printed;
-- page margins, body text, headings, and links remain readable;
-- long code lines wrap without clipping or horizontal scrollbars;
-- wide table cells wrap within the page;
-- images stay within the printable width;
-- multi-page content does not leave a heading alone at the bottom of a page;
-- empty, error, and setup views do not open the print dialog.
-
-Also open `examples/math-visual-inspection.md` and confirm inline and display mathematics print at a stable scale independent of the current screen zoom and layout.
-
-Open `examples/mermaid-visual-inspection.md` and confirm diagrams print sharply within the page, do not split where practical, and do not include the source blocks they replaced. The malformed example should print as readable code.
-
-Repeat the preview checks on Windows, Linux, and macOS because WebView print engines and native dialogs differ.
+The browser tests check the print layout of the visual-inspection examples at the width of an A4 page: nothing is wider than the page, long code wraps, only long words break in tables, the size does not depend on zoom or layout, and Home and Setup are not printed. On macOS the native tests open and close the real print sheet. The pages that WebView2 and WebKit finally produce are not tested; `examples/print-visual-inspection.md` is there to look at when print styles change.
