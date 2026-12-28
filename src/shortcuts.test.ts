@@ -71,6 +71,14 @@ describe("isAppShortcut", () => {
     expect(isAppShortcut(keydown("r"), SHORTCUTS.reload, "windows")).toBe(false);
   });
 
+  it("recognizes keys that WebKitGTK reports without a name", () => {
+    const unnamed = (code: string) => keydown("Unidentified", { code });
+    expect(isAppShortcut(unnamed("BrowserRefresh"), SHORTCUTS.reload, "linux")).toBe(true);
+    expect(isAppShortcut(unnamed("BrowserBack"), SHORTCUTS.back, "linux")).toBe(true);
+    expect(isAppShortcut(unnamed("BrowserForward"), SHORTCUTS.forward, "linux")).toBe(true);
+    expect(isAppShortcut(unnamed(""), SHORTCUTS.reload, "linux")).toBe(false);
+  });
+
   it("finds letters by position on keyboards without Latin letters", () => {
     const hebrew = keydown("\u05e8", { code: "KeyR", ctrlKey: true });
     expect(isAppShortcut(hebrew, SHORTCUTS.reload, "windows")).toBe(true);

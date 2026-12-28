@@ -211,6 +211,12 @@ function matchesChord(event: KeyboardEvent, chord: ShortcutChord): boolean {
 // Keyboards without Latin letters, such as Hebrew, report their own letter. The
 // WebView's built-in shortcuts go by the key's position then, and so do these.
 function pressedKey(event: KeyboardEvent): string {
+  // WebKitGTK does not name the Refresh, Back, and Forward keys, but its codes
+  // for them are the names that other WebViews give.
+  if (event.key === "Unidentified") {
+    return event.code.toLowerCase();
+  }
+
   const isOtherLetter = event.key.length === 1 && event.key > "\u007f";
   const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
   return (isOtherLetter && letter ? letter : event.key).toLowerCase();
