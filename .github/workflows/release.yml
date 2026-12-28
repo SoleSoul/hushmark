@@ -16,10 +16,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -92,7 +92,7 @@ jobs:
           prerelease: false
 
       - name: Upload Windows executable artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Hushmark-${{ steps.app-version.outputs.version }}-windows-x86_64-exe
           path: src-tauri/target/release/hushmark.exe
@@ -123,10 +123,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -207,7 +207,7 @@ jobs:
           echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned macOS workflow artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.prepare-artifact.outputs.artifact_name }}
           path: release-artifacts/${{ steps.prepare-artifact.outputs.asset_name }}
@@ -230,7 +230,7 @@ jobs:
 
     steps:
       - name: Download unsigned macOS artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.macos-build.outputs.artifact_name }}
           path: release-artifacts
