@@ -493,36 +493,100 @@ test.describe("rendering", () => {
     expect(node).toBeGreaterThan(label);
   });
 
-  test("applies only a diagram's own rules to the page", async ({ page }) => {
-    await page.addInitScript(() => {
-      const adopted: string[] = [];
-      (window as unknown as { __adoptedRules: string[] }).__adoptedRules = adopted;
-      const property = Object.getOwnPropertyDescriptor(Document.prototype, "adoptedStyleSheets")!;
-      Object.defineProperty(document, "adoptedStyleSheets", {
-        get: () => property.get!.call(document),
-        set: (sheets: CSSStyleSheet[]) => {
-          adopted.push(
-            ...sheets.flatMap((sheet) =>
-              [...sheet.cssRules].map((rule) =>
-                rule instanceof CSSStyleRule ? rule.selectorText : rule.cssText,
-              ),
-            ),
-          );
-          property.set!.call(document, sheets);
-        },
-      });
+  // The markup of the diagrams in the open document.
+  const diagramMarkup = (page: Page) =>
+    article(page)
+      .locator(".mermaid-diagram img")
+      .evaluateAll((images) =>
+        images.map((image) => {
+          const { src } = image as HTMLImageElement;
+          return decodeURIComponent(src.slice(src.indexOf(",") + 1));
+        }),
+      );
+
+  test("keeps a diagram's locked settings and drops its scripts", async ({ page }) => {
+    const config = (line: string) => `---\nconfig:\n  ${line}\n---\nflowchart LR\n  A --> B`;
+    const manyEdges = Array.from({ length: 501 }, (_, i) => `  a${i} --> b${i}`).join("\n");
+    await open(page, {
+      doc: "hostile.md",
+      html: [
+        config("fontFamily: Injected"),
+        config('themeCSS: ".node { fill: red }"'),
+        `---\nconfig:\n  securityLevel: loose\n---\nflowchart LR\n  A --> B\n  click A "javascript:alert(1)"`,
+        `flowchart LR\n  A["<script>alert(1)</script>"] --> B`,
+        `---\nconfig:\n  maxEdges: 9999\n---\nflowchart LR\n${manyEdges}`,
+      ]
+        .map(mermaidBlock)
+        .join(""),
     });
-    await open(page, { doc: "one.md", html: mermaidBlock("flowchart LR\n  A --> B") });
 
-    const rules = await page.evaluate(
-      () => (window as unknown as { __adoptedRules: string[] }).__adoptedRules,
-    );
-
-    // Mermaid's stylesheet also holds global @keyframes, which must not pass.
-    expect(rules.length).toBeGreaterThan(10);
-    expect(rules.filter((rule) => !/^#hushmark-mermaid-\d+\b[^{}]*$/.test(rule))).toEqual([]);
-    expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
+    const diagrams = await diagramMarkup(page);
+    expect(diagrams).toHaveLength(4);
+    expect(diagrams.join("")).not.toMatch(/Injected|<style|javascript:|<script/);
+    await expect(article(page).locator("pre.mermaid-error")).toHaveCount(1);
   });
+
+  test("typesets mathematics inside diagrams", async ({ page }) => {
+    await open(page, {
+      doc: "math.md",
+      html: mermaidBlock('flowchart LR\n  A["$$\\sqrt{x^2+1}$$"] --> B'),
+    });
+
+    const [diagram] = await diagramMarkup(page);
+    expect(diagram).toContain('role="math"');
+    expect(diagram).not.toContain("$$");
+  });
+
+  test("no arrow runs through a group's title", async ({ page }) => {
+    await open(page, {
+      doc: "groups.md",
+      html: mermaidBlock(
+        "flowchart TB\n  subgraph S[Document source]\n    A[Front matter]\n    B[Markdown body]\n  end\n" +
+          "  subgraph R[Hushmark reader]\n    P[Parse and sanitize] --> Q[Render document]\n  end\n  A --> P\n  B --> P",
+      ),
+    });
+
+    const crossings = await page.evaluate((markup) => {
+      const host = document.createElement("div");
+      host.innerHTML = markup;
+      document.body.append(host);
+      const titles = [...host.querySelectorAll(".cluster-label")].map((title) => title.getBoundingClientRect());
+      const points = [...host.querySelectorAll<SVGPathElement>(".edgePaths path")].flatMap((path) =>
+        Array.from({ length: 101 }, (_, i) =>
+          path.getPointAtLength((path.getTotalLength() * i) / 100).matrixTransform(path.getScreenCTM()!),
+        ),
+      );
+      host.remove();
+      return {
+        titles: titles.length,
+        points: points.length,
+        inside: points.filter(({ x, y }) =>
+          titles.some((box) => x > box.left && x < box.right && y > box.top && y < box.bottom),
+        ).length,
+      };
+    }, (await diagramMarkup(page))[0]);
+
+    expect(crossings.titles).toBe(2);
+    expect(crossings.points).toBeGreaterThan(300);
+    expect(crossings.inside).toBe(0);
+  });
+
+  for (const doc of ["mermaid", "math", "markdown"]) {
+    test(`needs no exception from the security policy for ${doc}`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const violations: string[] = [];
+        (window as unknown as { __violations: string[] }).__violations = violations;
+        document.addEventListener("securitypolicyviolation", (event) =>
+          violations.push(`${event.violatedDirective} ${event.blockedURI}`),
+        );
+      });
+      await open(page, { doc: `${doc}-visual-inspection.md` });
+
+      expect(
+        await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations),
+      ).toEqual([]);
+    });
+  }
 
   test("draws Mermaid diagrams as images and keeps invalid diagrams as code", async ({ page }) => {
     await open(page, { doc: "mermaid-visual-inspection.md" });

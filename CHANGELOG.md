@@ -7,6 +7,7 @@
 - Make Ctrl+O, Ctrl+P, Ctrl+H, and Ctrl+L work while a Hebrew or other non-Latin keyboard layout is active.
 - Respect `align` on raw HTML paragraphs, headings, and `<div>` wrappers, so centered README headers appear centered.
 - Stop centering images automatically. An image now stays in line with its text, and a standalone image follows its paragraph's alignment.
+- Update Mermaid to version 13. Diagrams open faster, more diagram types and formulas in flowcharts are drawn, and arrows, labels, and mind maps look somewhat different.
 - Draw Mermaid diagrams with correct spacing, so arrows reach their nodes and author font sizes fit.
 - Show large delimiters in formulas, such as `\biggl\{`, at their proper size.
 - Keep headings and text between two leading `---` rules visible as Markdown instead of treating them as front matter.

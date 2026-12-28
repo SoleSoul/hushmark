@@ -83,7 +83,6 @@ Of 769 links to a heading or anchor in the same document, 718 work, 37 would wor
 
 ### Dependencies
 
-- **Mermaid 12 or 13.** No advisory requires it: since December 2026 an npm override makes Mermaid 11 use Hushmark's own KaTeX, which cleared GHSA-238p-pmpm-9mq7. Both majors need a decision first. Mermaid 12 raises its floor to Safari 17.4, above what the macOS 12 deployment target guarantees, and by default lays out and colors diagrams differently (`layout: dagre`, `theme`, and `look` settings keep the old appearance). Mermaid 13 is a rewrite that moves mathematics, HTML labels, and other features into plugins. Before accepting either, verify every diagram in `examples/mermaid-visual-inspection.md` at several zoom levels and in print, and remove the override if it is no longer needed.
 - **Rust versions.** `cargo-platform` is held at 0.3.3, because later versions need a newer Rust than Linux distributions ship. Take dependency releases once they are about a week old, unless they fix an advisory.
 
 ### Robustness
