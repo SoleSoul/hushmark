@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
-import tauriConfig from "./src-tauri/tauri.conf.json";
+import tauriConfig from "./src-tauri/tauri.conf.json" with { type: "json" };
 
 const KATEX_STYLESHEET_SUFFIX = "/katex/dist/katex.min.css";
 
@@ -42,6 +42,10 @@ export default defineConfig({
   clearScreen: false,
   plugins: [useModernKatexFonts()],
   build: {
+    // Vite's default CSS target includes Chrome versions without :dir(), for
+    // which it rewrites :dir(rtl) as a list of languages. Direction comes from
+    // the text here, not from a lang attribute, so that would never match.
+    cssTarget: ["chrome120", "safari16.4"],
     // The app's policy blocks data: fonts, so even small ones stay files.
     assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
   },
