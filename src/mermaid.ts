@@ -4,20 +4,8 @@ const MERMAID_SELECTOR = "pre > code.mermaid-source";
 const MAX_TEXT_SIZE = 50_000;
 const MAX_EDGES = 500;
 const DIAGRAM_FONT_SIZE = 14;
-const SECURE_CONFIG_KEYS = [
-  "secure",
-  "securityLevel",
-  "startOnLoad",
-  "maxTextSize",
-  "maxEdges",
-  "suppressErrorRendering",
-  "htmlLabels",
-  "themeCSS",
-  "fontFamily",
-  "altFontFamily",
-  "legacyMathML",
-  "forceLegacyMathML",
-];
+// How wide a label grows before it wraps, and no padding out of short ones.
+const NODE_SIZES = { wrappingWidth: 200, minNodeWidth: 0 };
 
 let rendererPromise: Promise<MermaidRenderer> | null = null;
 let renderQueue: Promise<void> = Promise.resolve();
@@ -87,18 +75,20 @@ async function prepareDiagrams(sources: HTMLElement[]): Promise<PreparedDiagram[
 
 async function loadRenderer(): Promise<MermaidRenderer> {
   if (!rendererPromise) {
-    rendererPromise = import("mermaid").then(({ default: mermaid }) => {
+    rendererPromise = Promise.all([
+      import("mermaid"),
+      import("@mermaid-js/plugin-hand-drawn"),
+      import("@mermaid-js/plugin-math"),
+    ]).then(async ([{ default: mermaid }, { handDrawn }, { math }]) => {
+      await mermaid.registerPlugins([handDrawn, math]);
       const fontFamily = diagramFontFamily();
 
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: "strict",
-        suppressErrorRendering: true,
         maxTextSize: MAX_TEXT_SIZE,
         maxEdges: MAX_EDGES,
-        htmlLabels: false,
         theme: "base",
-        handDrawnSeed: 1,
         fontSize: DIAGRAM_FONT_SIZE,
         themeVariables: {
           background: "#f8f7f3",
@@ -110,7 +100,11 @@ async function loadRenderer(): Promise<MermaidRenderer> {
           tertiaryColor: "#e3ece7",
         },
         fontFamily,
+        state: NODE_SIZES,
         flowchart: {
+          ...NODE_SIZES,
+          // Moves a group's title when an arrow would run through it.
+          groupTitlePosition: "auto",
           subGraphTitleMargin: {
             top: 4,
             bottom: 10,
@@ -124,7 +118,8 @@ async function loadRenderer(): Promise<MermaidRenderer> {
           messageFontSize: DIAGRAM_FONT_SIZE,
           messageFontFamily: fontFamily,
         },
-        secure: SECURE_CONFIG_KEYS,
+        // In addition to the security level and the limits, which Mermaid locks itself.
+        secure: ["fontFamily"],
       });
       return mermaid;
     });
@@ -146,69 +141,12 @@ function queueRender(
   id: string,
   source: string,
 ): Promise<Awaited<ReturnType<MermaidRenderer["render"]>>> {
-  const render = renderQueue.then(() => renderStyled(renderer, id, source));
+  const render = renderQueue.then(() => renderer.render(id, source));
   renderQueue = render.then(
     () => undefined,
     () => undefined,
   );
   return render;
-}
-
-// Mermaid measures a diagram inside the page with a <style> element that the
-// Content Security Policy blocks, so a first render has the wrong sizes. It does
-// return the diagram's stylesheet. Applying that through the CSSOM, which the
-// policy allows, lets a second render measure correctly without permitting
-// injected <style> elements. If that fails, the first render is still usable.
-async function renderStyled(
-  renderer: MermaidRenderer,
-  id: string,
-  source: string,
-): Promise<Awaited<ReturnType<MermaidRenderer["render"]>>> {
-  const unstyled = await renderer.render(id, source);
-  let stylesheet: CSSStyleSheet | null = null;
-
-  try {
-    stylesheet = diagramStylesheet(unstyled.svg, id);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, stylesheet];
-    return await renderer.render(id, source);
-  } catch {
-    // Older WebKit cannot construct stylesheets.
-    return unstyled;
-  } finally {
-    if (stylesheet) {
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-        (adopted) => adopted !== stylesheet,
-      );
-    }
-  }
-}
-
-// The stylesheet can contain author configuration and applies to the live page,
-// so only plain rules that select inside the diagram are kept.
-function diagramStylesheet(svgMarkup: string, id: string): CSSStyleSheet {
-  const source = new CSSStyleSheet();
-  source.replaceSync(
-    new DOMParser()
-      .parseFromString(svgMarkup, "image/svg+xml")
-      .querySelector("style")?.textContent ?? "",
-  );
-
-  const isScoped = (selector: string): boolean =>
-    selector.trim() === `#${id}` ||
-    [" ", ".", ":", "[", ">"].some((next) =>
-      selector.trim().startsWith(`#${id}${next}`),
-    );
-  const scoped = new CSSStyleSheet();
-  for (const rule of source.cssRules) {
-    if (
-      rule instanceof CSSStyleRule &&
-      !rule.cssRules?.length &&
-      rule.selectorText.split(",").every(isScoped)
-    ) {
-      scoped.insertRule(rule.cssText, scoped.cssRules.length);
-    }
-  }
-  return scoped;
 }
 
 async function diagramFigure(svgMarkup: string): Promise<HTMLElement | null> {
