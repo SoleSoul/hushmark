@@ -51,7 +51,15 @@ export async function platformTests({ app, assert, first, launch, press: pressIn
   const standalone = launch();
   await step("Install on Home opens Setup, which installs Hushmark", async () => {
     await showsTitle(standalone, "Hushmark");
+    // About one press in 400 is lost when it comes a tenth of a second after the
+    // window appears, right after another Hushmark window closed: the page gets
+    // the focus but no click. A second press has always worked, so allow one, but say so.
     await click(standalone.pid, "Install");
+    const opened = async () => (await title(standalone.pid)) === "Hushmark Setup";
+    await until("Setup", opened, 3_000).catch(async () => {
+      console.log("::warning title=Native test::The first press on Install was lost; pressing again");
+      await click(standalone.pid, "Install");
+    });
     await showsTitle(standalone, "Hushmark Setup");
     await click(standalone.pid, "Install Hushmark");
     await until("the installed copy", () => existsSync(INSTALLED));
